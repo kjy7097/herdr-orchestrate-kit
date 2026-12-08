@@ -1,0 +1,5 @@
+# 윈도우에서 clone해도(core.autocrlf=true) 스크립트가 LF로 남게 한다. CRLF면 bash가 깨진다.
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.md text eol=lf

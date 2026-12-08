@@ -6,6 +6,7 @@
 #   orch.sh init <프로젝트 루트> <herdr 세션명>    # .orch 뼈대·config.sh·shim 생성(옛 orch.sh는 .bak로 보관)
 #   orch.sh version | doctor                       # 실행기 버전, 설정·shim·herdr 점검
 #   orch.sh wt <TASK> [base]                       # worktree $WTROOT/<TASK>(브랜치 task/<TASK>) 생성 + 폴더 신뢰 등록, 경로 출력
+#   orch.sh server                                 # 이 프로젝트의 herdr 세션 서버 시작(윈도우는 SSH가 끊겨도 살아 있게)
 #   orch.sh pane <cwd> [탭이름]                    # 일꾼마다 새 탭(칸 나누기 금지), pane id 출력
 #   orch.sh worker <배분> <name> <pane> <TASK>    # 일꾼 시작. 프롬프트만 보내고 반환(Fable이면 25초 한도 감시)
 #   orch.sh watch <TASK> <pane> <name> [분]        # 인계 커밋까지 대기, 도중 한도면 자동 대체
@@ -40,12 +41,21 @@
 #   한도에 걸리면 그 계정을 "resets …" 시각까지 풀에서 빼고 다른 계정으로 이어서 띄운다. Fable 여유가 있는 계정이
 #   하나도 없을 때만 Opus xhigh로 대체한다. ORCH_POOL=0이면 풀 없이 지휘 세션 계정, ORCH_ACCOUNT=<계정>이면 고정.
 #   옛 이름: fable=code:4, opus-high=code:2, opus=code:1, sonnet=research:1, opusmax=code:4의 Fable 대체(Opus xhigh)
-ORCH_VERSION=1.2.0
+ORCH_VERSION=1.3.0
 SELF="${BASH_SOURCE[0]}"
 SKILL_DIR=$(cd "$(dirname "$SELF")/.." && pwd)
 TRUST_PY="$SKILL_DIR/templates/trust_dir.py"
 die() { echo "orch: $*" >&2; exit 1; }
 lower() { echo "$1" | tr '[:upper:]' '[:lower:]'; }
+# ---- 플랫폼: 맥·리눅스, 윈도우(Git Bash). 윈도우에서는 herdr 탭 셸이 기본 PowerShell이고, python3 대신 python·py가 있다.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) IS_WIN=1 ;; *) IS_WIN=0 ;; esac
+find_py() { local c; for c in ${ORCH_PYTHON:-} python3 python py; do
+  command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1 && { echo "$c"; return 0; }
+  done; return 1; }
+PY=$(find_py) || PY=python3
+[[ $IS_WIN == 1 ]] && export PYTHONUTF8=1 PYTHONIOENCODING=utf-8   # 윈도우 파이썬 출력(cp949)에서 한글이 깨지지 않게
+# 윈도우 네이티브 프로그램(PowerShell 탭 등)에 넘길 경로: /c/Users/x → C:/Users/x
+winpath() { if [[ $IS_WIN == 1 ]] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 
 # ---- 설정 읽기: 전역(스킬 config.sh → 사용자 덮어쓰기) → 프로젝트(shim이 넘긴 ORCH_CONFIG 또는 git 최상위의 .orch/config.sh)
 # shellcheck disable=SC1090
@@ -72,6 +82,7 @@ ORCH_REVIEW=${ORCH_REVIEW:-1}; ORCH_REVIEW_MIN=${ORCH_REVIEW_MIN:-1}
 ORCH_VERIFY_LAW=${ORCH_VERIFY_LAW:-1}; ORCH_VERIFY_LAW_MIN=${ORCH_VERIFY_LAW_MIN:-3}
 ORCH_VERIFY_LAW_CATS=${ORCH_VERIFY_LAW_CATS:-code sec}   # verify-law를 거는 카테고리(코딩 과제만)
 ORCH_ACCOUNTS_DIR=${ORCH_ACCOUNTS_DIR:-$HOME/.claude-accounts}
+[[ $IS_WIN == 1 ]] && ORCH_ACCOUNTS_DIR=$(winpath "$ORCH_ACCOUNTS_DIR")
 export ORCH_ACCOUNTS_DIR ORCH_MYTHOS_EMAILS ORCH_MYTHOS_ACCOUNTS ORCH_POOL_EXCLUDE ORCH_CONDUCTOR_ACCOUNT \
   ORCH_MAX_SESSION ORCH_MAX_WEEK ORCH_MAX_FABLE ORCH_FABLE_RESERVE ORCH_USAGE_TTL
 WTROOT=${WTROOT:-$ROOT-wt}
@@ -96,7 +107,7 @@ fi
 # 일꾼마다 여유가 있는 계정으로 띄운다(bin/pool.py, 사용량을 10분마다 읽음). 계정은 일꾼 탭마다 CLAUDE_CONFIG_DIR로 지정한다.
 # ORCH_POOL=auto(기본)면 $ORCH_ACCOUNTS_DIR 에 로그인된 계정이 있을 때만 켠다. 계정 하나면 ~/.claude 그대로 돈다.
 POOL_PY="$SKILL_DIR/bin/pool.py"
-pool() { python3 "$POOL_PY" "$@"; }
+pool() { "$PY" "$POOL_PY" "$@"; }
 ORCH_POOL=${ORCH_POOL:-auto}
 if [[ $ORCH_POOL == auto ]]; then
   [[ $(pool accounts 2>/dev/null | grep -c .) -gt 1 ]] && ORCH_POOL=1 || ORCH_POOL=0
@@ -106,12 +117,10 @@ if [[ -n $CLAUDE_CONFIG_DIR && $(cd "$CLAUDE_CONFIG_DIR" 2>/dev/null && pwd -P) 
 else
   CALLER_ACCT=default; CALLER_DIR=
 fi
-use_acct() {
-  ACCT=$1
-  if [[ $1 == default ]]; then ACCT_ENV="unset CLAUDE_CONFIG_DIR"
-  else
-    local d="$ORCH_ACCOUNTS_DIR/$1"; [[ $1 == "$CALLER_ACCT" && -n $CALLER_DIR ]] && d=$CALLER_DIR
-    ACCT_ENV="export CLAUDE_CONFIG_DIR='$d'"
+use_acct() {   # ACCT(이름)와 ACCT_DIR(비우면 기본 ~/.claude)를 정한다
+  ACCT=$1 ACCT_DIR=
+  if [[ $1 != default ]]; then
+    ACCT_DIR="$ORCH_ACCOUNTS_DIR/$1"; [[ $1 == "$CALLER_ACCT" && -n $CALLER_DIR ]] && ACCT_DIR=$CALLER_DIR
   fi; }
 use_acct "${ORCH_ACCOUNT:-$CALLER_ACCT}"
 WSP="You are an unattended Herdr worker building one task of an already-approved plan. Do not brainstorm, do not write plans, do not ask questions. Follow .orch/WORKER.md and your task brief. Work only inside the current git worktree."
@@ -214,7 +223,7 @@ is_limited() {
 # 그 계정을 그때까지 풀에서 뺀다(~/.claude/orch-state, 기기 공용). 못 읽으면 12시간 뒤.
 mark_limited() {
   local scr until; scr=$(hd pane read "$1" 2>/dev/null)
-  until=$(printf '%s' "$scr" | python3 -c '
+  until=$(printf '%s' "$scr" | "$PY" -c '
 import re, sys, time, datetime as D
 t = sys.stdin.read()
 # 예: "resets Nov 30 at 12pm", "resets Dec 4, 6am (UTC)", "resets 10pm (Asia/Seoul)". 괄호 안 시간대가 있으면 그 시간대로 읽는다.
@@ -255,12 +264,32 @@ next_spec() {
   else echo "orch: $ACCT 계정의 5시간·주간 한도다. 계정 풀이 꺼져 있어 다른 계정으로 옮길 수 없다. 리셋을 기다린다." >&2; return 1; fi; }
 log_acct() { grep " $1 $2 배분=" "$ROOT/.orch/models.log" 2>/dev/null | tail -1 | sed -nE 's/.*계정=([^ ]+).*/\1/p'; }
 # pane에서 claude가 아직 도는지(셸이 아니라 claude가 전면 프로세스인지)
+# 윈도우의 herdr는 process-info에 탭 셸(PowerShell)만 보여 준다 → 셸의 자식 프로세스 중 claude를 직접 찾는다.
 claude_alive() {
-  hd pane process-info --pane "$1" 2>/dev/null | python3 -c '
+  if [[ $IS_WIN == 1 ]]; then
+    local sp n
+    sp=$(hd pane process-info --pane "$1" 2>/dev/null | "$PY" -c 'import json,sys;print(json.load(sys.stdin)["result"]["process_info"]["shell_pid"])' 2>/dev/null | tr -d '\r')
+    [[ $sp =~ ^[0-9]+$ ]] || return 2
+    n=$(powershell.exe -NoProfile -NonInteractive -Command "@(Get-CimInstance Win32_Process -Filter 'ParentProcessId=$sp' | Where-Object { \$_.Name -like 'claude*' }).Count" 2>/dev/null | tr -d '\r')
+    [[ $n =~ ^[0-9]+$ && $n -gt 0 ]]; return
+  fi
+  hd pane process-info --pane "$1" 2>/dev/null | "$PY" -c '
 import json, sys
 try: ps = json.load(sys.stdin)["result"]["process_info"]["foreground_processes"]
 except Exception: sys.exit(2)
 sys.exit(0 if any("claude" in (p.get("argv0","") + " " + " ".join(p.get("argv") or [])[:60]) for p in ps) else 1)'; }
+# 탭 셸 종류: ps(PowerShell·pwsh) | cmd | sh(bash·zsh 등). 일꾼 실행 명령을 그 셸 문법으로 만든다.
+pane_shell() {
+  local n; n=$(hd pane process-info --pane "$1" 2>/dev/null | "$PY" -c '
+import json, os, sys
+try:
+    i = json.load(sys.stdin)["result"]["process_info"]; ps = i.get("foreground_processes") or []
+    sp = i.get("shell_pid"); p = next((x for x in ps if x.get("pid") == sp), ps[0] if ps else {})
+    print(os.path.basename((p.get("argv0") or p.get("name") or "").replace("\\", "/")).lower())
+except Exception:
+    pass' 2>/dev/null | tr -d '\r')
+  case "$n" in powershell*|pwsh*) echo ps ;; cmd*) echo cmd ;; "") [[ $IS_WIN == 1 ]] && echo ps || echo sh ;; *) echo sh ;; esac; }
+ps_q() { local s=${1//\'/\'\'}; printf "'%s'" "$s"; }   # PowerShell 작은따옴표 문자열
 dialog_up() { local s; s=$(hd pane read "$1" 2>/dev/null); [[ $s == *"Esc to cancel"* || $s == *"Enter to confirm"* ]]; }
 # claude를 끈다. 확인창이 떠 있는 동안에는 Enter·숫자를 절대 보내지 않는다(한도 창 기본값은 "Stop and wait",
 # 3번은 사용 크레딧). Esc로 창을 닫고 → 창이 없을 때만 /exit → 그래도 살아 있으면 Ctrl+C 두 번.
@@ -279,7 +308,7 @@ stop_claude() {
 free_gb() {
   if [[ $(uname) == Darwin ]]; then
     vm_stat | awk -v ps="$(pagesize)" '/Pages free/{f=$3}/Pages inactive/{i=$3}/Pages speculative/{s=$3}/Pages purgeable/{p=$4}END{printf "%d", (f+i+s+p)*ps/1073741824}'
-  else awk '/MemAvailable/{printf "%d", $2/1048576}' /proc/meminfo; fi; }
+  else awk '/MemAvailable/{a=$2}/MemFree/{f=$2}END{printf "%d", (a?a:f)/1048576}' /proc/meminfo; fi; }   # Git Bash에는 MemAvailable이 없다
 ORCH_MIN_FREE_GB=${ORCH_MIN_FREE_GB:-3}   # 이보다 적으면 새 일꾼·리뷰어를 띄우지 않는다(0이면 끔)
 # ---- 모든 Claude 일꾼·리뷰어는 이 함수 하나로 띄운다(코드모드·확인창 처리가 갈라지지 않게).
 # launch <pane> <모델> <effort> <코드모드 0/1> <system-prompt> <첫 프롬프트>
@@ -294,7 +323,21 @@ launch() {
   # 앞 claude가 아직 떠 있으면 아래 명령이 그 claude 입력창으로 들어간다 → 띄우지 않는다.
   claude_alive "$pane" && die "$pane 에 claude가 아직 떠 있다. 'orch.sh exit $pane' 뒤에 다시 띄운다."
   # clear: 앞 일꾼이 남긴 화면 글자(bypass permissions, 한도 문구)가 준비·한도 판정을 속이지 않게 한다.
-  hd pane run "$pane" "clear; $ACCT_ENV; $env; claude $args --dangerously-skip-permissions --append-system-prompt '$sp'" >/dev/null || die "pane run 실패($pane)"
+  local sh cmdline; sh=$(pane_shell "$pane")
+  case "$sh" in
+    ps)   # PowerShell(윈도우 기본 탭 셸)
+      cmdline="Clear-Host; "
+      if [[ -n $ACCT_DIR ]]; then cmdline+="\$env:CLAUDE_CONFIG_DIR=$(ps_q "$(winpath "$ACCT_DIR")"); "
+      else cmdline+="Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue; "; fi
+      if [[ $cm == 1 ]]; then cmdline+="\$env:CLAUDE_CODE_EXPERIMENTAL_CODE_MODE='1'; "
+      else cmdline+="Remove-Item Env:CLAUDE_CODE_EXPERIMENTAL_CODE_MODE -ErrorAction SilentlyContinue; "; fi
+      cmdline+="claude $args --dangerously-skip-permissions --append-system-prompt $(ps_q "$sp")" ;;
+    cmd) die "$pane 탭 셸이 cmd.exe다. herdr 설정 [terminal] default_shell 을 powershell.exe(또는 Git Bash bash.exe)로 바꾼다." ;;
+    *)
+      local acct_env="unset CLAUDE_CONFIG_DIR"; [[ -n $ACCT_DIR ]] && acct_env="export CLAUDE_CONFIG_DIR='$(winpath "$ACCT_DIR")'"
+      cmdline="clear; $acct_env; $env; claude $args --dangerously-skip-permissions --append-system-prompt '$sp'" ;;
+  esac
+  hd pane run "$pane" "$cmdline" >/dev/null || die "pane run 실패($pane)"
   # 확인창 자동 처리: 폴더 신뢰 → "Yes, I trust this folder", 코드모드 → "Yes".
   # 둘 다 기본값이 No라 Down·Enter. 30초 안에 준비 화면이 안 뜨면 과제를 보내지 않고 실패(Enter가 No를 누르는 사고 방지).
   for i in $(seq 1 30); do
@@ -341,16 +384,32 @@ case "$1" in
   version) echo "herdr-orchestrate orch.sh $ORCH_VERSION ($SKILL_DIR)" ;;
   doctor)
     bash "$SELF" version
+    echo "플랫폼: $([[ $IS_WIN == 1 ]] && echo '윈도우(Git Bash)' || uname -s) · 파이썬: $PY"
     echo "config=$ORCH_CONFIG session=$SESSION root=$ROOT wtroot=$WTROOT base=$BASE test='$TEST_CMD' herdr=$HERDR"
     echo "모델: fable=$MODEL_FABLE opus=$MODEL_OPUS sonnet=$MODEL_SONNET mythos=$([[ $ORCH_MYTHOS == 1 ]] && echo "$MODEL_MYTHOS" || echo '안 씀(sec:4→fable)') · 코드모드=$ORCH_CODE_MODE"
     echo "리뷰: $([[ $ORCH_REVIEW == 0 ]] && echo 끔 || echo "켬(난이도 $ORCH_REVIEW_MIN 이상)") · verify-law: $([[ $ORCH_VERIFY_LAW == 0 ]] && echo 끔 || echo "켬(코딩 과제 난이도 $ORCH_VERIFY_LAW_MIN 이상)")"
     echo "지휘 세션 계정: $CALLER_ACCT${CALLER_DIR:+ ($CALLER_DIR)} · 계정 풀: $([[ $ORCH_POOL == 0 ]] && echo '끔(지휘 세션 계정 하나로 돎)' || echo 켬)${ORCH_ACCOUNT:+ (고정: $ORCH_ACCOUNT)}"
     [[ $ORCH_POOL == 0 ]] || pool show
     [[ -x $HERDR ]] || echo "문제: herdr 실행 파일을 못 찾음(brew install herdr 또는 https://herdr.dev)"
-    "$HERDR" session list 2>/dev/null | grep -E "^$SESSION +running" >/dev/null && echo "herdr 세션 $SESSION: running" || echo "herdr 세션 $SESSION: 안 떠 있음(env -u CLAUDE_CONFIG_DIR $HERDR --session $SESSION server)"
+    "$HERDR" session list 2>/dev/null | tr -d '\r' | grep -E "^$SESSION +running" >/dev/null && echo "herdr 세션 $SESSION: running" || echo "herdr 세션 $SESSION: 안 떠 있음('orch.sh server'로 띄운다)"
     shim="$ROOT/.orch/bin/orch.sh"
     grep -q "herdr-orchestrate shim" "$shim" 2>/dev/null && echo "shim: 정상" || echo "문제: $shim 이 공용 실행기 shim이 아니다(옛 사본). 'orch.sh init $ROOT $SESSION'으로 바꾼다."
     true ;;
+  server)
+    # 이 프로젝트의 herdr 세션 서버를 띄운다(이미 떠 있으면 그대로). 윈도우에서는 SSH·Claude 셸이 끝날 때 같이 죽지 않게
+    # WMI(Win32_Process.Create)로 띄운다. 계정 환경변수(CLAUDE_CONFIG_DIR)는 넘기지 않는다(계정은 일꾼 탭마다 정한다).
+    running() { "$HERDR" session list 2>/dev/null | tr -d '\r' | grep -qE "^$SESSION +running"; }
+    running && { echo "herdr 세션 $SESSION: 이미 running"; exit 0; }
+    if [[ $IS_WIN == 1 ]]; then
+      exe=$(winpath "$HERDR"); [[ $exe == *.exe ]] || exe="$exe.exe"
+      powershell.exe -NoProfile -NonInteractive -Command "\$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$(ps_q "\"$exe\" --session $SESSION server"); CurrentDirectory=$(ps_q "$(winpath "${ROOT:-$HOME}")")}; exit \$r.ReturnValue" >/dev/null || die "herdr 서버 시작 실패"
+    else
+      slog="${TMPDIR:-/tmp}/herdr-server-$SESSION.log"
+      (cd "${ROOT:-$HOME}" && env -u CLAUDE_CONFIG_DIR nohup "$HERDR" --session "$SESSION" server >"$slog" 2>&1 &)
+    fi
+    for i in $(seq 1 20); do running && { echo "herdr 세션 $SESSION: 시작함 (보기: herdr session attach $SESSION)"; exit 0; }; sleep 0.5; done
+    [[ -n $slog ]] && tail -5 "$slog" >&2
+    die "herdr 세션 $SESSION 이 10초 안에 뜨지 않았다(맥·리눅스는 소켓 경로가 100자를 넘으면 실패한다 — HOME이 너무 긴 경로인지 본다)" ;;
   usage)
     if [[ $ORCH_POOL == 0 ]]; then
       echo "계정 풀 꺼짐(로그인된 계정이 $ORCH_ACCOUNTS_DIR 에 없음 또는 ORCH_POOL=0). 이 계정 하나로 돈다: $CALLER_ACCT"
@@ -368,20 +427,22 @@ case "$1" in
       b="$r/.orch/bin/orch.sh.bak-$(date +%Y%m%d)"; mv "$r/.orch/bin/orch.sh" "$b"; echo "옛 orch.sh 보관: $b (테스트 명령 등 프로젝트 고유 값은 config.sh로 옮긴다)"
     fi
     cp "$SKILL_DIR/templates/orch.sh" "$r/.orch/bin/orch.sh"; chmod +x "$r/.orch/bin/orch.sh"
+    # 윈도우 git(core.autocrlf)이 worktree의 .sh를 CRLF로 바꾸면 bash가 깨진다 → .orch 안의 스크립트는 LF로 고정
+    [[ -f $r/.orch/.gitattributes ]] || printf '*.sh text eol=lf\n*.md text eol=lf\n' > "$r/.orch/.gitattributes"
     [[ -f $r/.orch/WORKER.md ]] || { cp "$SKILL_DIR/templates/WORKER.md" "$r/.orch/WORKER.md"; echo "만듦: $r/.orch/WORKER.md (공용 자원·테스트를 채운다)"; }
     echo "shim 설치: $r/.orch/bin/orch.sh → $SELF" ;;
   wt)
     T=$2; wt="$WTROOT/$T"; mkdir -p "$WTROOT"
-    python3 "$TRUST_PY" "$WTROOT" "$wt" >&2   # 폴더 신뢰 자동 등록(일꾼 확인창 방지)
+    "$PY" "$TRUST_PY" "$WTROOT" "$wt" >&2   # 폴더 신뢰 자동 등록(일꾼 확인창 방지)
     git -C "$ROOT" worktree add -q -b "task/$T" "$wt" "${3:-$BASE}" >&2 && echo "$wt" ;;
   pane)
     # 일꾼마다 탭 하나. 칸 나누기(pane split)는 폰·작은 화면에서 못 봐서 쓰지 않는다.
     ws=$WORKSPACE
-    [[ -n $ws ]] || ws=$(hd workspace list | python3 -c 'import json,sys;w=json.load(sys.stdin)["result"]["workspaces"];print(w[0]["workspace_id"] if w else "")')
+    [[ -n $ws ]] || ws=$(hd workspace list | "$PY" -c 'import json,sys;w=json.load(sys.stdin)["result"]["workspaces"];print(w[0]["workspace_id"] if w else "")')
     if [[ -z $ws ]]; then
-      hd workspace create --cwd "$2" --label "$SESSION" --no-focus | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["root_pane"]["pane_id"])'
+      hd workspace create --cwd "$2" --label "$SESSION" --no-focus | "$PY" -c 'import json,sys;print(json.load(sys.stdin)["result"]["root_pane"]["pane_id"])'
     else
-      hd tab create --workspace "$ws" --cwd "$2" --label "${3:-$(basename "$2")}" | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["root_pane"]["pane_id"])'
+      hd tab create --workspace "$ws" --cwd "$2" --label "${3:-$(basename "$2")}" | "$PY" -c 'import json,sys;print(json.load(sys.stdin)["result"]["root_pane"]["pane_id"])'
     fi ;;
   worker)
     name=$3 pane=$4 T=$5
@@ -408,9 +469,10 @@ case "$1" in
   sweep)
     # 세션의 모든 탭을 훑어 한도에 걸린 일꾼·리뷰어를 대체한다. 일꾼 상태를 확인할 때마다 돌린다.
     n=0
-    for p in $(hd pane list 2>/dev/null | python3 -c 'import json,sys;[print(p["pane_id"]) for p in json.load(sys.stdin)["result"]["panes"]]'); do
+    for p in $(hd pane list 2>/dev/null | "$PY" -c 'import json,sys;[print(p["pane_id"]) for p in json.load(sys.stdin)["result"]["panes"]]'); do
       is_limited "$p" || continue
-      cwd=$(hd pane process-info --pane "$p" 2>/dev/null | python3 -c 'import json,sys;ps=json.load(sys.stdin)["result"]["process_info"]["foreground_processes"];print(ps[0].get("cwd","") if ps else "")')
+      cwd=$(hd pane process-info --pane "$p" 2>/dev/null | "$PY" -c 'import json,sys;ps=json.load(sys.stdin)["result"]["process_info"]["foreground_processes"];print(ps[0].get("cwd","") if ps else "")')
+      [[ $IS_WIN == 1 ]] && cwd=$(cygpath -u "$cwd" 2>/dev/null || echo "$cwd"); cwd=${cwd%/}
       T=$(basename "$cwd"); [[ $cwd == "$WTROOT/$T" ]] || { echo "orch: $p 한도 화면인데 worktree가 아니다($cwd). 직접 본다." >&2; continue; }
       last=$(grep " $T " "$ROOT/.orch/models.log" 2>/dev/null | tail -1); name=$(echo "$last" | awk '{print $4}')
       if [[ $name == rev-* ]]; then
@@ -485,7 +547,7 @@ case "$1" in
         *) die "값은 on, off, 또는 난이도 1~4(그 난이도 이상만 켬)" ;;
       esac
       mkdir -p "$(dirname "$file")"; touch "$file"
-      python3 - "$file" $kv <<'EOF'
+      "$PY" - "$file" $kv <<'EOF'
 import re, sys
 f, pairs = sys.argv[1], [a.split("=", 1) for a in sys.argv[2:]]
 lines = open(f, encoding="utf-8").read().splitlines()
@@ -518,14 +580,15 @@ EOF
     cat "$wt/.orch/review/$T.md"
     bash "$SELF" exit "$pane" ;;
   wait)
-    hd agent wait "$2" --timeout "${3:-1800000}" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get("result",{}).get("agent",{}).get("agent_status",d))' ;;
+    hd agent wait "$2" --timeout "${3:-1800000}" | "$PY" -c 'import json,sys;d=json.load(sys.stdin);print(d.get("result",{}).get("agent",{}).get("agent_status",d))' ;;
   exit) stop_claude "$2" ;;
   merge)
     # worktree 삭제가 막히면(도커가 만든 root 파일 등) config.sh의 wt_force_rm <경로>로 지우고 prune한다.
     T=$2; git -C "$ROOT" merge --no-ff -q "task/$T" -m "merge task/$T" || exit 1
     git -C "$ROOT" worktree remove "$WTROOT/$T" 2>/dev/null || {
-      if declare -f wt_force_rm >/dev/null; then wt_force_rm "$WTROOT/$T"; else rm -rf "$WTROOT/$T"; fi
-      git -C "$ROOT" worktree prune; }
+      if declare -f wt_force_rm >/dev/null; then wt_force_rm "$WTROOT/$T"; else rm -rf "$WTROOT/$T" 2>/dev/null; fi
+      git -C "$ROOT" worktree prune
+      [[ -d $WTROOT/$T ]] && echo "orch: $WTROOT/$T 폴더가 남았다. 그 폴더를 연 탭(셸)이 있으면 지워지지 않는다(특히 윈도우). 탭을 닫고 지운다: rm -rf '$WTROOT/$T'" >&2; }
     git -C "$ROOT" branch -d "task/$T" && echo "merged $T" ;;
-  *) sed -n '2,42p' "$SELF" ;;
+  *) sed -n '2,43p' "$SELF" ;;
 esac

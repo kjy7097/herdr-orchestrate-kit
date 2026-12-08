@@ -32,12 +32,17 @@ for v in "$REVIEW_ARG" "$VERIFY_ARG"; do
   [[ -z $v || $v =~ ^(on|off|[1-4])$ ]] || { echo "--review/--verify 값은 on, off, 1~4: $v" >&2; exit 2; }
 done
 
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) IS_WIN=1 ;; *) IS_WIN=0 ;; esac   # 윈도우는 Git Bash에서 돌린다
+PY=
+for c in python3 python py; do
+  command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1 && { PY=$c; break; }
+done
 say()  { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[33m주의:\033[0m %s\n' "$*" >&2; }
 
 find_herdr() {
   command -v herdr 2>/dev/null && return 0
-  local c; for c in /opt/homebrew/bin/herdr /usr/local/bin/herdr "$HOME/.local/bin/herdr" /home/linuxbrew/.linuxbrew/bin/herdr; do
+  local c; for c in /opt/homebrew/bin/herdr /usr/local/bin/herdr "$HOME/.local/bin/herdr" /home/linuxbrew/.linuxbrew/bin/herdr "$HOME/.herdr/bin/herdr.exe"; do
     [[ -x $c ]] && { echo "$c"; return 0; }
   done; return 1; }
 
@@ -47,13 +52,20 @@ if h=$(find_herdr); then
 elif [[ $INSTALL_HERDR == 0 ]]; then
   warn "herdr가 없다(--no-herdr로 건너뜀). 아래 방법 중 하나로 설치한다."
   HERDR_MISSING=1
-elif command -v brew >/dev/null 2>&1; then
+elif [[ $IS_WIN == 0 ]] && command -v brew >/dev/null 2>&1; then
   say "herdr 설치: brew install herdr"
   brew install herdr
 else
   HERDR_MISSING=1
 fi
-if [[ ${HERDR_MISSING:-0} == 1 ]]; then
+if [[ ${HERDR_MISSING:-0} == 1 && $IS_WIN == 1 ]]; then
+  cat >&2 <<'EOF'
+  herdr 설치 방법(윈도우, https://herdr.dev, Apache-2.0) — PowerShell에서:
+    powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"
+  설치한 뒤 새 Git Bash 창을 열어 'herdr --version'이 되는지 본다.
+  스킬 설치는 계속한다. herdr를 설치한 뒤 바로 쓸 수 있다.
+EOF
+elif [[ ${HERDR_MISSING:-0} == 1 ]]; then
   cat >&2 <<'EOF'
   herdr 설치 방법(https://herdr.dev, Apache-2.0):
     - Homebrew(맥·리눅스):  brew install herdr
@@ -66,8 +78,9 @@ EOF
 fi
 
 # ---- 2. 요구사항 확인(없어도 설치는 하고 알린다)
-for c in git python3; do command -v "$c" >/dev/null 2>&1 || warn "$c 가 없다. herdr-orchestrate가 쓴다."; done
-command -v claude >/dev/null 2>&1 || [[ -x $HOME/.local/bin/claude ]] || warn "claude(Claude Code)가 PATH에 없다. https://claude.com/claude-code"
+command -v git >/dev/null 2>&1 || warn "git 이 없다. herdr-orchestrate가 쓴다."
+[[ -n $PY ]] || { warn "파이썬 3(python3·python·py)이 없다. herdr-orchestrate가 쓴다."; PY=python3; }
+command -v claude >/dev/null 2>&1 || [[ -x $HOME/.local/bin/claude || -x $HOME/.local/bin/claude.exe ]] || warn "claude(Claude Code)가 PATH에 없다. https://claude.com/claude-code"
 
 # ---- 3. 스킬 복사
 mkdir -p "$SKILLS_DIR"
@@ -144,7 +157,7 @@ for s in $SKILLS; do [[ -f $SKILLS_DIR/$s/SKILL.md ]] || { warn "$s/SKILL.md 없
 [[ -f $COMMANDS_DIR/herdr-config.md ]] || { warn "/herdr-config 명령 없음"; fail=1; }
 bash -n "$o/bin/orch.sh" || { warn "orch.sh 문법 오류"; fail=1; }
 for f in "$o"/bin/*.py "$o/templates/trust_dir.py"; do
-  python3 -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$f" 2>/dev/null || { warn "파이썬 문법 확인 실패: $f"; fail=1; }
+  "$PY" -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$f" 2>/dev/null || { warn "파이썬 문법 확인 실패: $f"; fail=1; }
 done
 ver=$(bash "$o/bin/orch.sh" version 2>/dev/null) || { warn "orch.sh version 실패"; fail=1; }
 [[ $fail == 0 ]] || { echo "설치 확인 실패" >&2; exit 1; }

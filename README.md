@@ -101,10 +101,17 @@ flowchart LR
 | [Claude Code](https://claude.com/claude-code) | 로그인된 계정 하나면 된다 |
 | [herdr](https://herdr.dev) | 터미널 에이전트 멀티플렉서(Apache-2.0). 없으면 `install.sh`가 Homebrew로 설치한다 |
 | git | worktree로 과제를 나눈다 |
-| python3 | 계정 풀·폴더 신뢰 등록 도우미 |
-| bash | 맥 기본 bash 3.2, 리눅스 bash 5 모두 된다 |
+| 파이썬 3 | 계정 풀·폴더 신뢰 등록 도우미. `python3`가 없으면 `python`·`py`를 쓴다 |
+| bash | 맥 기본 bash 3.2, 리눅스 bash 5, 윈도우는 Git Bash(Git for Windows) |
 
-맥·리눅스용이다.
+맥·리눅스·윈도우에서 돈다.
+
+**윈도우**
+- 설치·실행은 **Git Bash**에서 한다(Claude Code도 윈도우에서 Git Bash를 쓴다). `./install.sh`도 Git Bash에서 돌린다.
+- herdr 설치(PowerShell): `powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"`
+- herdr 탭의 기본 셸은 PowerShell이다. 실행기가 탭 셸을 알아보고 PowerShell 문법으로 일꾼을 띄우므로 따로 설정할 것은 없다(cmd.exe 탭은 지원하지 않는다).
+- herdr 서버는 `orch.sh server`로 띄운다. 이렇게 하면 Claude 셸이나 SSH가 끝나도 서버가 같이 꺼지지 않는다.
+- 계정 풀은 윈도우에서 사용량 API로만 읽고, 계정별로 도는 일꾼 수는 세지 않는다.
 
 ## 설치
 
@@ -138,10 +145,10 @@ Claude Code에서 프로젝트를 열고 계획을 세운 뒤:
 
 ```bash
 S=~/.claude/skills/herdr-orchestrate
-env -u CLAUDE_CONFIG_DIR herdr --session myproj server &   # 프로젝트 전용 herdr 세션
-$S/bin/orch.sh init . myproj                                # .orch/config.sh, .orch/bin/orch.sh(shim), WORKER.md
+$S/bin/orch.sh init . myproj   # .orch/config.sh, .orch/bin/orch.sh(shim), WORKER.md
 
 O=.orch/bin/orch.sh
+$O server                   # 프로젝트 전용 herdr 세션 서버
 wt=$($O wt T1)              # worktree + 브랜치 task/T1
 p=$($O pane "$wt" T1)       # 새 탭
 $O worker auto w-t1 "$p" T1 # 지시서의 "배분: code:4" 대로 띄움
