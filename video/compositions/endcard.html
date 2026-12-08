@@ -1,0 +1,61 @@
+<template>
+<style>
+
+@font-face { font-family: 'Pretendard'; font-weight: 500; src: url('assets/fonts/Pretendard-Medium.woff2') format('woff2'); }
+@font-face { font-family: 'Pretendard'; font-weight: 600; src: url('assets/fonts/Pretendard-SemiBold.woff2') format('woff2'); }
+@font-face { font-family: 'Pretendard'; font-weight: 700; src: url('assets/fonts/Pretendard-Bold.woff2') format('woff2'); }
+@font-face { font-family: 'Pretendard'; font-weight: 800; src: url('assets/fonts/Pretendard-ExtraBold.woff2') format('woff2'); }
+
+#root { position:absolute; inset:0; overflow:hidden; font-family:'Pretendard',sans-serif; color:#15202B; }
+#ec-ground { position:absolute; inset:0; background:#E8ECF1; }
+#ec-grain { position:absolute; inset:0; background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.08 0 0 0 0 0.12 0 0 0 0 0.17 0 0 0 0.6 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); opacity:.05; }
+#ec-block { position:absolute; left:160px; top:330px; }
+#ec-kicker { font-size:40px; font-weight:600; color:#5B6675; }
+#ec-name { font-size:132px; font-weight:800; letter-spacing:-0.035em; color:#E04E1B; margin-top:6px; white-space:nowrap; }
+#ec-install { display:inline-block; margin-top:34px; background:#15202B; color:#fff; border-radius:14px; padding:18px 30px;
+               font-family:'JetBrains Mono',monospace; font-size:40px; }
+#ec-install .ps { color:#98C379; margin-right:14px; }
+#ec-os { margin-top:30px; font-size:40px; font-weight:700; }
+#ec-os span { color:#5B6675; font-weight:600; }
+</style>
+<div id="root" data-composition-id="endcard" data-width="1920" data-height="1080">
+  <div id="ec-ground"></div>
+  <div id="ec-grain"></div>
+  <div id="ec-block">
+    <div id="ec-kicker">Claude Code 스킬 · herdr로 일꾼을 지휘한다</div>
+    <div id="ec-name"><span class="l" id="ec-l0">h</span><span class="l" id="ec-l1">e</span><span class="l" id="ec-l2">r</span><span class="l" id="ec-l3">d</span><span class="l" id="ec-l4">r</span><span class="l" id="ec-l5">-</span><span class="l" id="ec-l6">o</span><span class="l" id="ec-l7">r</span><span class="l" id="ec-l8">c</span><span class="l" id="ec-l9">h</span><span class="l" id="ec-l10">e</span><span class="l" id="ec-l11">s</span><span class="l" id="ec-l12">t</span><span class="l" id="ec-l13">r</span><span class="l" id="ec-l14">a</span><span class="l" id="ec-l15">t</span><span class="l" id="ec-l16">e</span><span class="l" id="ec-l17">-</span><span class="l" id="ec-l18">k</span><span class="l" id="ec-l19">i</span><span class="l" id="ec-l20">t</span></div>
+    <div id="ec-install"><span class="ps">$</span>./install.sh</div>
+    <div id="ec-os">맥 · 리눅스 · 윈도우 <span>— 설치 한 줄, 계정 하나면 끝</span></div>
+  </div>
+</div>
+<script>
+(function(){
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#ec-kicker",{opacity:0,filter:"blur(8px)"},{opacity:1,filter:"blur(0px)",duration:0.2},0.25);
+tl.fromTo("#ec-l0",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.450);
+tl.fromTo("#ec-l1",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.495);
+tl.fromTo("#ec-l2",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.540);
+tl.fromTo("#ec-l3",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.585);
+tl.fromTo("#ec-l4",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.630);
+tl.fromTo("#ec-l5",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.675);
+tl.fromTo("#ec-l6",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.720);
+tl.fromTo("#ec-l7",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.765);
+tl.fromTo("#ec-l8",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.810);
+tl.fromTo("#ec-l9",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.855);
+tl.fromTo("#ec-l10",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.900);
+tl.fromTo("#ec-l11",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.945);
+tl.fromTo("#ec-l12",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},0.990);
+tl.fromTo("#ec-l13",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},1.035);
+tl.fromTo("#ec-l14",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},1.080);
+tl.fromTo("#ec-l15",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},1.125);
+tl.fromTo("#ec-l16",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},1.170);
+tl.fromTo("#ec-l17",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},1.215);
+tl.fromTo("#ec-l18",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},1.260);
+tl.fromTo("#ec-l19",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},1.305);
+tl.fromTo("#ec-l20",{opacity:0.0,filter:"blur(4px)"},{opacity:1,filter:"blur(0px)",duration:0.12},1.350);
+tl.fromTo("#ec-install",{clipPath:"inset(0 100% 0 0)"},{clipPath:"inset(0 0% 0 0)",duration:0.5,ease:"expo.out"},1.9);
+tl.fromTo("#ec-os",{opacity:0,filter:"blur(6px)"},{opacity:1,filter:"blur(0px)",duration:0.2},2.6);
+window.__timelines["endcard"] = tl;
+})();
+</script>
+</template>

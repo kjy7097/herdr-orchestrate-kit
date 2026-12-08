@@ -5,6 +5,18 @@ Claude Code 세션 하나가 **지휘자**가 되어, [Herdr](https://herdr.dev)
 - **herdr-orchestrate**: 지휘자 운영법(SKILL.md)과 공용 실행기 `orch.sh`. 과제마다 `카테고리:난이도`(예: `code:4`)를 적으면 모델·effort를 골라 일꾼을 띄우고, git worktree로 과제를 나누고, 인계 → 리뷰 → 병합까지 진행한다. 사용 한도에 걸린 일꾼은 자동으로 다른 계정·모델로 이어서 띄운다.
 - **verify-law**: 검증이 중요한 과제(코딩 난이도 3·4 등)에서 검증자·비판자·테스터를 개발자와 따로 띄워 파일로만 주고받게 하는 리뷰 절차. 통과한 검증안은 "법(laws/)"으로 쌓여 다음 과제에 다시 쓴다. herdr-orchestrate가 필요할 때 부른다.
 
+## 소개 영상
+
+[![herdr-orchestrate-kit 소개 영상 (86초) — 눌러서 보기](docs/video/poster.jpg)](docs/video/herdr-orchestrate-kit.mp4)
+
+▶ [영상 보기 (86초, mp4)](docs/video/herdr-orchestrate-kit.mp4) — 실제 herdr 일꾼 3개가 동시에 일하는 화면, 다른 PC에서 `herdr --remote`로 들여다보는 화면, 리뷰어와 verify-law(검증자·비판자·개발자·테스터) 구조, `/herdr-config`로 켜고 끄기, 병합까지.
+
+| 0:00 실제 일꾼 화면 | 0:56 verify-law 구조 |
+|---|---|
+| ![](docs/video/poster.jpg) | ![](docs/video/verify-law.jpg) |
+
+영상 원본(HyperFrames 프로젝트)은 [`video/`](video/)에 있다.
+
 ## 구성도
 
 ### 전체 구조
@@ -243,6 +255,8 @@ herdr는 지우지 않는다(`brew uninstall herdr` 또는 `~/.local/bin/herdr` 
 
 ```
 install.sh / uninstall.sh
+docs/video/                   소개 영상(mp4)과 대표 장면
+video/                        소개 영상 원본(HyperFrames 프로젝트)
 commands/herdr-config.md      /herdr-config 슬래시 명령(리뷰·verify-law 켜고 끄기)
 skills/herdr-orchestrate/
   SKILL.md                    지휘자 운영법
