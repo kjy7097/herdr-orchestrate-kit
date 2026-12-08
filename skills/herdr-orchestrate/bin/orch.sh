@@ -54,7 +54,7 @@ find_py() { local c; for c in ${ORCH_PYTHON:-} python3 python py; do
   done; return 1; }
 PY=$(find_py) || PY=python3
 [[ $IS_WIN == 1 ]] && export PYTHONUTF8=1 PYTHONIOENCODING=utf-8   # 윈도우 파이썬 출력(cp949)에서 한글이 깨지지 않게
-# 윈도우 네이티브 프로그램(PowerShell 탭 등)에 넘길 경로: /c/Users/x → C:/Users/x
+# 윈도우 네이티브 프로그램(PowerShell 탭 등)에 넘길 경로: /c/foo → C:/foo
 winpath() { if [[ $IS_WIN == 1 ]] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 
 # ---- 설정 읽기: 전역(스킬 config.sh → 사용자 덮어쓰기) → 프로젝트(shim이 넘긴 ORCH_CONFIG 또는 git 최상위의 .orch/config.sh)
