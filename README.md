@@ -175,6 +175,19 @@ ORCH_CODE_MODE=0                 # 실험적 코드모드를 쓸 수 없는 환�
 
 **Mythos**는 승인된 조직·계정만 쓸 수 있는 보안 전용 모델이라 기본으로 꺼져 있다(`ORCH_MYTHOS=0`, 이때 `sec:4`는 Fable high). 승인된 계정이 있으면 `ORCH_MYTHOS=1`로 켜고, 계정 풀을 쓰면 `ORCH_MYTHOS_EMAILS` 또는 `ORCH_MYTHOS_ACCOUNTS`로 허용 계정을 정한다.
 
+## 리뷰·검증 켜고 끄기
+
+기본은 모든 과제를 리뷰어(Fable high)가 리뷰하고, 난이도 3 이상은 verify-law(검증자·비판자·테스터)까지 돈다. 비용·시간을 줄이려면 설정에서 끈다(전역은 `~/.config/herdr-orchestrate/config.sh`, 한 프로젝트만이면 `.orch/config.sh`).
+
+```bash
+ORCH_REVIEW=0              # 리뷰어 끄기 (review-claude는 'VERDICT: SKIPPED'만 내고 끝)
+ORCH_REVIEW_MIN=3          # 또는: 난이도 3·4 과제만 리뷰
+ORCH_VERIFY_LAW=0          # verify-law 끄기
+ORCH_VERIFY_LAW_MIN=4      # 또는: 난이도 4만 verify-law
+```
+
+과제별로 어떻게 적용되는지는 `orch.sh policy T1`. 꺼 둔 상태에서 한 과제만 리뷰하려면 `ORCH_REVIEW_FORCE=1 orch.sh review-claude …`. 대화로 "이 프로젝트 리뷰 꺼"라고 해도 지휘자가 설정에 적는다.
+
 ## 선택 기능: 계정 풀
 
 계정이 하나면 아무것도 안 해도 된다. 일꾼은 기본 `~/.claude` 계정으로 뜬다. 한도에 걸리면 Fable 과제는 Opus xhigh로 이어서 하고, 5시간·주간 전체 한도는 리셋을 기다린다.

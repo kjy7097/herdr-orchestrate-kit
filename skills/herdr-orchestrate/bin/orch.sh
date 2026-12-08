@@ -15,6 +15,7 @@
 #   orch.sh review-claude <TASK> <pane> <wt> [배분] [base]  # Claude 리뷰어(기본 review=Fable high, 코드모드). REVIEW_WAIT=1이면 판정 출력 후 종료
 #   orch.sh handoff <TASK> [pane] [name]           # 인계·리뷰 메모가 커밋돼 있으면 출력(없으면 1). pane을 주면 한도도 확인
 #   orch.sh review <TASK> <pane> <wt>              # Codex 리뷰어(선택, Codex 크레딧이 있을 때)
+#   orch.sh policy [TASK]                          # 이 과제에 리뷰·verify-law를 쓰는지(ORCH_REVIEW·ORCH_VERIFY_LAW 설정) 출력
 #   orch.sh models [TASK]                          # 과제별로 실제 띄운 모델·계정 기록(.orch/models.log) — 사용자 보고용
 #   orch.sh usage [refresh]                        # 계정 풀(선택 기능): 계정별 5시간·주간·Fable 사용률과 도는 일꾼 수
 #   orch.sh which <배분>                           # 배분이 어떤 모델·effort·코드모드로 풀리는지만 출력
@@ -38,7 +39,7 @@
 #   한도에 걸리면 그 계정을 "resets …" 시각까지 풀에서 빼고 다른 계정으로 이어서 띄운다. Fable 여유가 있는 계정이
 #   하나도 없을 때만 Opus xhigh로 대체한다. ORCH_POOL=0이면 풀 없이 지휘 세션 계정, ORCH_ACCOUNT=<계정>이면 고정.
 #   옛 이름: fable=code:4, opus-high=code:2, opus=code:1, sonnet=research:1, opusmax=code:4의 Fable 대체(Opus xhigh)
-ORCH_VERSION=1.0.0
+ORCH_VERSION=1.1.0
 SELF="${BASH_SOURCE[0]}"
 SKILL_DIR=$(cd "$(dirname "$SELF")/.." && pwd)
 TRUST_PY="$SKILL_DIR/templates/trust_dir.py"
@@ -57,7 +58,7 @@ fi
 export ORCH_CONFIG
 if [[ $1 != init && $1 != version && $1 != help && -n $1 ]]; then
   # usage·which는 프로젝트 밖(설정 없음)에서도 본다
-  [[ -f $ORCH_CONFIG || $1 == usage || $1 == which ]] || die "설정이 없다($ORCH_CONFIG). 'orch.sh init <루트> <세션>'으로 만든다."
+  [[ -f $ORCH_CONFIG || $1 == usage || $1 == which || $1 == policy ]] || die "설정이 없다($ORCH_CONFIG). 'orch.sh init <루트> <세션>'으로 만든다."
   # shellcheck disable=SC1090
   [[ -f $ORCH_CONFIG ]] && source "$ORCH_CONFIG"
 fi
@@ -66,6 +67,8 @@ MODEL_OPUS=${MODEL_OPUS:-claude-opus-5-5};   MODEL_SONNET=${MODEL_SONNET:-claude
 ORCH_MYTHOS=${ORCH_MYTHOS:-0}
 ORCH_CODE_MODE=${ORCH_CODE_MODE:-1}
 CODEX_MODEL=${CODEX_MODEL:-gpt-6.2-astra}
+ORCH_REVIEW=${ORCH_REVIEW:-1}; ORCH_REVIEW_MIN=${ORCH_REVIEW_MIN:-1}
+ORCH_VERIFY_LAW=${ORCH_VERIFY_LAW:-1}; ORCH_VERIFY_LAW_MIN=${ORCH_VERIFY_LAW_MIN:-3}
 ORCH_ACCOUNTS_DIR=${ORCH_ACCOUNTS_DIR:-$HOME/.claude-accounts}
 export ORCH_ACCOUNTS_DIR ORCH_MYTHOS_EMAILS ORCH_MYTHOS_ACCOUNTS ORCH_POOL_EXCLUDE ORCH_CONDUCTOR_ACCOUNT \
   ORCH_MAX_SESSION ORCH_MAX_WEEK ORCH_MAX_FABLE ORCH_FABLE_RESERVE ORCH_USAGE_TTL
@@ -312,6 +315,17 @@ launch() {
   hd pane send-keys "$pane" Enter >/dev/null
 }
 
+# ---- 리뷰·verify-law 켜고 끄기. 과제 난이도는 지시서의 '배분: code:3' 줄에서 읽는다(없으면 4로 본다).
+task_level() { local s; s=$(brief_spec "$1"); s=${s%+code}; [[ $s =~ :([1-4]) ]] && echo "${BASH_REMATCH[1]}" || echo 4; }
+review_on() { # <TASK> → 0이면 리뷰한다. ORCH_REVIEW_FORCE=1이면 설정과 상관없이 한다.
+  [[ $ORCH_REVIEW_FORCE == 1 ]] && return 0
+  [[ $ORCH_REVIEW == 0 ]] && { POLICY_WHY="ORCH_REVIEW=0"; return 1; }
+  [[ -n $1 && $(task_level "$1") -lt $ORCH_REVIEW_MIN ]] && { POLICY_WHY="난이도 $(task_level "$1") < ORCH_REVIEW_MIN=$ORCH_REVIEW_MIN"; return 1; }
+  return 0; }
+verify_on() { # <TASK> → 0이면 verify-law(검증자·비판자·테스터)를 쓴다
+  [[ $ORCH_VERIFY_LAW == 0 ]] && { POLICY_WHY="ORCH_VERIFY_LAW=0"; return 1; }
+  [[ -n $1 && $(task_level "$1") -lt $ORCH_VERIFY_LAW_MIN ]] && { POLICY_WHY="난이도 $(task_level "$1") < ORCH_VERIFY_LAW_MIN=$ORCH_VERIFY_LAW_MIN"; return 1; }
+  return 0; }
 review_prompt() { # <TASK>
   local t=""; [[ -n $TEST_CMD ]] && t=" and run '$TEST_CMD'"
   echo "Review task $1: read .orch/tasks/$1.md (brief), .orch/WORKER.md, CLAUDE.md if present, .orch/handoff/$1.md, then inspect 'git diff ${2:-$BASE}...HEAD'$t. Judge only: meets the brief's Interfaces/tests/outputs, $REVIEW_FOCUS. A handoff note over 15 lines is a FIX. Write .orch/review/$1.md, max 10 lines: first line 'VERDICT: PASS' or 'VERDICT: FIX', then findings (file:line, what, why). Commit it with message 'review: $1'. Reply 'REVIEWED $1'. $REVIEW_EXTRA"; }
@@ -325,6 +339,7 @@ case "$1" in
     bash "$SELF" version
     echo "config=$ORCH_CONFIG session=$SESSION root=$ROOT wtroot=$WTROOT base=$BASE test='$TEST_CMD' herdr=$HERDR"
     echo "모델: fable=$MODEL_FABLE opus=$MODEL_OPUS sonnet=$MODEL_SONNET mythos=$([[ $ORCH_MYTHOS == 1 ]] && echo "$MODEL_MYTHOS" || echo '안 씀(sec:4→fable)') · 코드모드=$ORCH_CODE_MODE"
+    echo "리뷰: $([[ $ORCH_REVIEW == 0 ]] && echo 끔 || echo "켬(난이도 $ORCH_REVIEW_MIN 이상)") · verify-law: $([[ $ORCH_VERIFY_LAW == 0 ]] && echo 끔 || echo "켬(난이도 $ORCH_VERIFY_LAW_MIN 이상)")"
     echo "지휘 세션 계정: $CALLER_ACCT${CALLER_DIR:+ ($CALLER_DIR)} · 계정 풀: $([[ $ORCH_POOL == 0 ]] && echo '끔(지휘 세션 계정 하나로 돎)' || echo 켬)${ORCH_ACCOUNT:+ (고정: $ORCH_ACCOUNT)}"
     [[ $ORCH_POOL == 0 ]] || pool show
     [[ -x $HERDR ]] || echo "문제: herdr 실행 파일을 못 찾음(brew install herdr 또는 https://herdr.dev)"
@@ -416,6 +431,7 @@ case "$1" in
       bash "$SELF" worker "$ns" "$name" "$pane" "$T" ;;
   review-claude)
     T=$2 pane=$3 wt=$4 spec=${5:-review} base=${6:-$BASE}
+    review_on "$T" || { echo "VERDICT: SKIPPED ($POLICY_WHY) — 리뷰어를 띄우지 않았다. 지휘자가 인계·테스트를 보고 병합한다."; exit 0; }
     r=$(resolve "$spec" "$T") || exit 2; set -- $r; m=$2 e=$3 alt=$5
     choose
     mkdir -p "$wt/.orch/review"
@@ -442,11 +458,16 @@ case "$1" in
     [[ -n $3 ]] && is_limited "$3" && { echo "orch: $T 한도($LIMIT_KIND) → 다른 계정·모델로 대체" >&2; bash "$SELF" fallback "${4:-w-$(lower "$T")}" "$3" "$T"; }
     [[ -n $(git -C "$wt" log --oneline -1 -- ".orch/handoff/$T.md" ".orch/review/$T.md" 2>/dev/null) ]] || exit 1
     cat "$wt/.orch/handoff/$T.md" "$wt/.orch/review/$T.md" 2>/dev/null; true ;;
+  policy)
+    T=$2
+    if review_on "$T"; then echo "review=on"; else echo "review=off ($POLICY_WHY)"; fi
+    if verify_on "$T"; then echo "verify_law=on"; else echo "verify_law=off ($POLICY_WHY)"; fi ;;
   models) [[ -n $2 ]] && grep " $2 " "$ROOT/.orch/models.log" || cat "$ROOT/.orch/models.log" 2>/dev/null ;;
   which) T=$3; r=$(resolve "$2" "$T") || exit 2; set -- $r; spec=$1 m=$2 e=$3 cm=$4 alt=$5; choose
     echo "배분=$spec → $(model_id "$m") --effort $e codemode=$cm 계정=$ACCT$( [[ $alt == 1 ]] && echo " (${ALT_LABEL:-Fable 대체})")" ;;
   review)
     T=$2 pane=$3 wt=$4; name="rev-$(lower "$T")"
+    review_on "$T" || { echo "VERDICT: SKIPPED ($POLICY_WHY) — 리뷰어를 띄우지 않았다."; exit 0; }
     mkdir -p "$wt/.orch/review"
     hd agent start "$name" --kind codex --pane "$pane" --timeout 60000 -- -m "$CODEX_MODEL" -c model_reasoning_effort=high -c check_for_update_on_startup=false -s workspace-write -a never -c "projects.\"$wt\".trust_level=\"trusted\"" >/dev/null || exit 1
     hd agent prompt "$name" "You are an unattended reviewer. Do not modify code; only write your review file. $(review_prompt "$T")" --wait --timeout 1500000 >/dev/null
@@ -462,5 +483,5 @@ case "$1" in
       if declare -f wt_force_rm >/dev/null; then wt_force_rm "$WTROOT/$T"; else rm -rf "$WTROOT/$T"; fi
       git -C "$ROOT" worktree prune; }
     git -C "$ROOT" branch -d "task/$T" && echo "merged $T" ;;
-  *) sed -n '2,42p' "$SELF" ;;
+  *) sed -n '2,43p' "$SELF" ;;
 esac

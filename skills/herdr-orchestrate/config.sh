@@ -33,6 +33,15 @@ ORCH_ACCOUNTS_DIR=${ORCH_ACCOUNTS_DIR:-$HOME/.claude-accounts}   # 계정마다 
 # ORCH_POOL_EXCLUDE="계정1 계정2"   # 풀에서 뺄 계정 폴더 이름
 # ORCH_MAX_SESSION=90 ORCH_MAX_WEEK=95 ORCH_MAX_FABLE=95 ORCH_FABLE_RESERVE=70 ORCH_USAGE_TTL=600
 
+# ---- 리뷰·검증 켜고 끄기 -------------------------------------------------------
+# 리뷰어(review-claude, Codex review): 1 켬 / 0 끔. 끄면 review-claude가 리뷰어를 띄우지 않고 'VERDICT: SKIPPED'를 낸다.
+ORCH_REVIEW=${ORCH_REVIEW:-1}
+ORCH_REVIEW_MIN=${ORCH_REVIEW_MIN:-1}            # 이 난이도 이상 과제만 리뷰(예: 3이면 code:3·4만). 지시서 배분 줄 기준
+# verify-law(검증자·비판자·테스터): 1 켬 / 0 끔. 지휘자가 'orch.sh policy T'로 확인하고 따른다.
+ORCH_VERIFY_LAW=${ORCH_VERIFY_LAW:-1}
+ORCH_VERIFY_LAW_MIN=${ORCH_VERIFY_LAW_MIN:-3}    # 이 난이도 이상 과제에만 verify-law
+# 한 번만 설정을 무시하고 리뷰하려면: ORCH_REVIEW_FORCE=1 orch.sh review-claude …
+
 # ---- 그 밖 ---------------------------------------------------------------
 ORCH_CODE_MODE=${ORCH_CODE_MODE:-1}        # 1: 코드를 고치는 일꾼에 CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 (안 되는 환경이면 0)
 ORCH_MIN_FREE_GB=${ORCH_MIN_FREE_GB:-3}    # 이 기기 사용 가능 메모리가 이보다 적으면 새 일꾼을 띄우지 않는다(0이면 끔)
