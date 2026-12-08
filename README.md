@@ -117,8 +117,10 @@ gh repo clone <owner>/herdr-orchestrate-kit && cd herdr-orchestrate-kit && ./ins
    - `curl -fsSL https://herdr.dev/install.sh | sh` (`~/.local/bin/herdr`에 설치. `~/.local/bin`을 PATH에 넣는다)
    - `mise use -g herdr`, 또는 [릴리스 실행 파일](https://github.com/herdrdev/herdr/releases)
 2. 스킬 두 개를 `~/.claude/skills/`에 복사한다. 이미 있고 내용이 다르면 `~/.claude/skill-backups/<스킬>.bak-<날짜>`로 옮겨 둔다(skills 폴더 안에 백업을 두면 같은 이름의 스킬이 두 번 읽히기 때문).
-3. 실행 권한을 주고, 문법·`orch.sh version`으로 설치를 확인한다.
-4. 재설치해도 남는 사용자 설정 파일 `~/.config/herdr-orchestrate/config.sh`를 (없을 때만) 만든다.
+3. 슬래시 명령 `/herdr-config`를 `~/.claude/commands/`에 넣는다.
+4. 실행 권한을 주고, 문법·`orch.sh version`으로 설치를 확인한다.
+5. 재설치해도 남는 사용자 설정 파일 `~/.config/herdr-orchestrate/config.sh`를 (없을 때만) 만든다.
+6. 리뷰어·verify-law를 쓸지 묻는다(아래 "리뷰·검증 켜고 끄기").
 
 herdr를 직접 설치하려면 `./install.sh --no-herdr`.
 
@@ -177,16 +179,30 @@ ORCH_CODE_MODE=0                 # 실험적 코드모드를 쓸 수 없는 환�
 
 ## 리뷰·검증 켜고 끄기
 
-기본은 모든 과제를 리뷰어(Fable high)가 리뷰하고, 난이도 3 이상은 verify-law(검증자·비판자·테스터)까지 돈다. 비용·시간을 줄이려면 설정에서 끈다(전역은 `~/.config/herdr-orchestrate/config.sh`, 한 프로젝트만이면 `.orch/config.sh`).
+**설치할 때 고른다.** 터미널에서 `./install.sh`를 돌리면 두 가지를 묻는다(Enter = 권장값, 재설치 때는 지금 값 유지):
 
-```bash
-ORCH_REVIEW=0              # 리뷰어 끄기 (review-claude는 'VERDICT: SKIPPED'만 내고 끝)
-ORCH_REVIEW_MIN=3          # 또는: 난이도 3·4 과제만 리뷰
-ORCH_VERIFY_LAW=0          # verify-law 끄기
-ORCH_VERIFY_LAW_MIN=4      # 또는: 난이도 4만 verify-law
+```
+리뷰어 — 일꾼이 끝낸 과제를 Fable high 리뷰어가 따로 검토할까?
+  1) 모든 과제 리뷰(권장)   2) 난이도 3 이상 과제만   3) 리뷰 끔
+verify-law — 코딩 과제에 검증자·비판자·테스터를 따로 띄울까? (과제당 세션 2→4~5개)
+  1) 코딩 난이도 3 이상(권장)   2) 코딩 난이도 4만   3) 끔
 ```
 
-과제별로 어떻게 적용되는지는 `orch.sh policy T1`. 꺼 둔 상태에서 한 과제만 리뷰하려면 `ORCH_REVIEW_FORCE=1 orch.sh review-claude …`. 대화로 "이 프로젝트 리뷰 꺼"라고 해도 지휘자가 설정에 적는다.
+묻지 않고 정하려면 `./install.sh --review=off --verify=4` (값: `on` | `off` | `1`~`4` = 그 난이도 이상만), 기본값으로 가려면 `--yes`.
+
+verify-law는 **코딩 과제(`code`, `sec`)에만** 걸린다. 문서·PPT·조사 과제는 리뷰어만 본다.
+
+**설치 뒤에는 Claude Code에서 바로 바꾼다.**
+
+```
+/herdr-config                     지금 설정 보기
+/herdr-config review off          리뷰어 끄기
+/herdr-config review 3            난이도 3 이상 과제만 리뷰
+/herdr-config verify off          verify-law 끄기
+/herdr-config verify 4 --project  이 프로젝트만 코딩 난이도 4에 verify-law
+```
+
+대화로 "리뷰 꺼", "이 프로젝트는 검증 생략해"라고 해도 지휘자가 같은 명령으로 바꾼다. 터미널에서는 `~/.claude/skills/herdr-orchestrate/bin/orch.sh config review off`. 과제별로 어떻게 적용되는지는 `orch.sh policy T1`, 꺼 둔 상태에서 한 과제만 리뷰하려면 `ORCH_REVIEW_FORCE=1 orch.sh review-claude …`.
 
 ## 선택 기능: 계정 풀
 
@@ -210,7 +226,7 @@ CLAUDE_CONFIG_DIR=~/.claude-accounts/team2 claude    # 안에서 /login
 ## 제거
 
 ```bash
-./uninstall.sh            # 스킬 두 개를 ~/.claude/skill-backups/<스킬>.removed-<날짜>로 옮김
+./uninstall.sh            # 스킬 두 개와 /herdr-config를 ~/.claude/skill-backups/로 옮김
 ./uninstall.sh --purge    # + 사용자 설정(~/.config/herdr-orchestrate)과 계정 풀 상태(~/.claude/orch-state)
 ```
 
@@ -220,6 +236,7 @@ herdr는 지우지 않는다(`brew uninstall herdr` 또는 `~/.local/bin/herdr` 
 
 ```
 install.sh / uninstall.sh
+commands/herdr-config.md      /herdr-config 슬래시 명령(리뷰·verify-law 켜고 끄기)
 skills/herdr-orchestrate/
   SKILL.md                    지휘자 운영법
   config.sh                   모델 ID·배분표·선택 기능 기본값

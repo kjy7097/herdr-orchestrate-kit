@@ -16,6 +16,7 @@
 #   orch.sh handoff <TASK> [pane] [name]           # 인계·리뷰 메모가 커밋돼 있으면 출력(없으면 1). pane을 주면 한도도 확인
 #   orch.sh review <TASK> <pane> <wt>              # Codex 리뷰어(선택, Codex 크레딧이 있을 때)
 #   orch.sh policy [TASK]                          # 이 과제에 리뷰·verify-law를 쓰는지(ORCH_REVIEW·ORCH_VERIFY_LAW 설정) 출력
+#   orch.sh config [show | review on|off|1-4 | verify on|off|1-4] [--project]   # 리뷰·verify-law 켜고 끄기(Claude에서는 /herdr-config)
 #   orch.sh models [TASK]                          # 과제별로 실제 띄운 모델·계정 기록(.orch/models.log) — 사용자 보고용
 #   orch.sh usage [refresh]                        # 계정 풀(선택 기능): 계정별 5시간·주간·Fable 사용률과 도는 일꾼 수
 #   orch.sh which <배분>                           # 배분이 어떤 모델·effort·코드모드로 풀리는지만 출력
@@ -39,7 +40,7 @@
 #   한도에 걸리면 그 계정을 "resets …" 시각까지 풀에서 빼고 다른 계정으로 이어서 띄운다. Fable 여유가 있는 계정이
 #   하나도 없을 때만 Opus xhigh로 대체한다. ORCH_POOL=0이면 풀 없이 지휘 세션 계정, ORCH_ACCOUNT=<계정>이면 고정.
 #   옛 이름: fable=code:4, opus-high=code:2, opus=code:1, sonnet=research:1, opusmax=code:4의 Fable 대체(Opus xhigh)
-ORCH_VERSION=1.1.0
+ORCH_VERSION=1.2.0
 SELF="${BASH_SOURCE[0]}"
 SKILL_DIR=$(cd "$(dirname "$SELF")/.." && pwd)
 TRUST_PY="$SKILL_DIR/templates/trust_dir.py"
@@ -58,7 +59,7 @@ fi
 export ORCH_CONFIG
 if [[ $1 != init && $1 != version && $1 != help && -n $1 ]]; then
   # usage·which는 프로젝트 밖(설정 없음)에서도 본다
-  [[ -f $ORCH_CONFIG || $1 == usage || $1 == which || $1 == policy ]] || die "설정이 없다($ORCH_CONFIG). 'orch.sh init <루트> <세션>'으로 만든다."
+  [[ -f $ORCH_CONFIG || $1 == usage || $1 == which || $1 == policy || $1 == config || $1 == config-show ]] || die "설정이 없다($ORCH_CONFIG). 'orch.sh init <루트> <세션>'으로 만든다."
   # shellcheck disable=SC1090
   [[ -f $ORCH_CONFIG ]] && source "$ORCH_CONFIG"
 fi
@@ -69,6 +70,7 @@ ORCH_CODE_MODE=${ORCH_CODE_MODE:-1}
 CODEX_MODEL=${CODEX_MODEL:-gpt-6.2-astra}
 ORCH_REVIEW=${ORCH_REVIEW:-1}; ORCH_REVIEW_MIN=${ORCH_REVIEW_MIN:-1}
 ORCH_VERIFY_LAW=${ORCH_VERIFY_LAW:-1}; ORCH_VERIFY_LAW_MIN=${ORCH_VERIFY_LAW_MIN:-3}
+ORCH_VERIFY_LAW_CATS=${ORCH_VERIFY_LAW_CATS:-code sec}   # verify-law를 거는 카테고리(코딩 과제만)
 ORCH_ACCOUNTS_DIR=${ORCH_ACCOUNTS_DIR:-$HOME/.claude-accounts}
 export ORCH_ACCOUNTS_DIR ORCH_MYTHOS_EMAILS ORCH_MYTHOS_ACCOUNTS ORCH_POOL_EXCLUDE ORCH_CONDUCTOR_ACCOUNT \
   ORCH_MAX_SESSION ORCH_MAX_WEEK ORCH_MAX_FABLE ORCH_FABLE_RESERVE ORCH_USAGE_TTL
@@ -322,8 +324,10 @@ review_on() { # <TASK> → 0이면 리뷰한다. ORCH_REVIEW_FORCE=1이면 설�
   [[ $ORCH_REVIEW == 0 ]] && { POLICY_WHY="ORCH_REVIEW=0"; return 1; }
   [[ -n $1 && $(task_level "$1") -lt $ORCH_REVIEW_MIN ]] && { POLICY_WHY="난이도 $(task_level "$1") < ORCH_REVIEW_MIN=$ORCH_REVIEW_MIN"; return 1; }
   return 0; }
-verify_on() { # <TASK> → 0이면 verify-law(검증자·비판자·테스터)를 쓴다
+verify_on() { # <TASK> → 0이면 verify-law(검증자·비판자·테스터)를 쓴다. 코딩 과제(ORCH_VERIFY_LAW_CATS)에만.
   [[ $ORCH_VERIFY_LAW == 0 ]] && { POLICY_WHY="ORCH_VERIFY_LAW=0"; return 1; }
+  local cat; cat=$(brief_spec "$1"); cat=${cat%%:*}; cat=${cat%%+*}
+  if [[ -n $1 && -n $cat && " $ORCH_VERIFY_LAW_CATS " != *" $cat "* ]]; then POLICY_WHY="코딩 과제가 아님($cat)"; return 1; fi
   [[ -n $1 && $(task_level "$1") -lt $ORCH_VERIFY_LAW_MIN ]] && { POLICY_WHY="난이도 $(task_level "$1") < ORCH_VERIFY_LAW_MIN=$ORCH_VERIFY_LAW_MIN"; return 1; }
   return 0; }
 review_prompt() { # <TASK>
@@ -339,7 +343,7 @@ case "$1" in
     bash "$SELF" version
     echo "config=$ORCH_CONFIG session=$SESSION root=$ROOT wtroot=$WTROOT base=$BASE test='$TEST_CMD' herdr=$HERDR"
     echo "모델: fable=$MODEL_FABLE opus=$MODEL_OPUS sonnet=$MODEL_SONNET mythos=$([[ $ORCH_MYTHOS == 1 ]] && echo "$MODEL_MYTHOS" || echo '안 씀(sec:4→fable)') · 코드모드=$ORCH_CODE_MODE"
-    echo "리뷰: $([[ $ORCH_REVIEW == 0 ]] && echo 끔 || echo "켬(난이도 $ORCH_REVIEW_MIN 이상)") · verify-law: $([[ $ORCH_VERIFY_LAW == 0 ]] && echo 끔 || echo "켬(난이도 $ORCH_VERIFY_LAW_MIN 이상)")"
+    echo "리뷰: $([[ $ORCH_REVIEW == 0 ]] && echo 끔 || echo "켬(난이도 $ORCH_REVIEW_MIN 이상)") · verify-law: $([[ $ORCH_VERIFY_LAW == 0 ]] && echo 끔 || echo "켬(코딩 과제 난이도 $ORCH_VERIFY_LAW_MIN 이상)")"
     echo "지휘 세션 계정: $CALLER_ACCT${CALLER_DIR:+ ($CALLER_DIR)} · 계정 풀: $([[ $ORCH_POOL == 0 ]] && echo '끔(지휘 세션 계정 하나로 돎)' || echo 켬)${ORCH_ACCOUNT:+ (고정: $ORCH_ACCOUNT)}"
     [[ $ORCH_POOL == 0 ]] || pool show
     [[ -x $HERDR ]] || echo "문제: herdr 실행 파일을 못 찾음(brew install herdr 또는 https://herdr.dev)"
@@ -462,6 +466,46 @@ case "$1" in
     T=$2
     if review_on "$T"; then echo "review=on"; else echo "review=off ($POLICY_WHY)"; fi
     if verify_on "$T"; then echo "verify_law=on"; else echo "verify_law=off ($POLICY_WHY)"; fi ;;
+  config)
+    # 리뷰·verify-law 켜고 끄기. 기본은 사용자 설정(~/.config/herdr-orchestrate/config.sh, 모든 프로젝트),
+    # --project면 이 프로젝트의 .orch/config.sh. 값은 KEY=VALUE 줄로 쓰고, 같은 키가 있으면 그 줄을 바꾼다.
+    shift; scope=user; args=()
+    for a in "$@"; do [[ $a == --project ]] && scope=project || args+=("$a"); done
+    if [[ $scope == project ]]; then
+      [[ -f $ORCH_CONFIG ]] || die "프로젝트 설정이 없다($ORCH_CONFIG). 프로젝트 폴더에서 부르거나 'orch.sh init' 먼저."
+      file=$ORCH_CONFIG
+    else file=$USER_CONFIG; fi
+    what=${args[0]:-show} val=${args[1]:-}
+    case "$what" in review) k=ORCH_REVIEW ;; verify|verify-law|verify_law) k=ORCH_VERIFY_LAW ;; show|status|"") k= ;;
+      *) die "사용법: orch.sh config [show | review on|off|1-4 | verify on|off|1-4] [--project]" ;; esac
+    if [[ -n $k ]]; then
+      case "$val" in
+        on) kv="$k=1" ;; off) kv="$k=0" ;;
+        [1-4]) kv="$k=1 ${k}_MIN=$val" ;;
+        *) die "값은 on, off, 또는 난이도 1~4(그 난이도 이상만 켬)" ;;
+      esac
+      mkdir -p "$(dirname "$file")"; touch "$file"
+      python3 - "$file" $kv <<'EOF'
+import re, sys
+f, pairs = sys.argv[1], [a.split("=", 1) for a in sys.argv[2:]]
+lines = open(f, encoding="utf-8").read().splitlines()
+for k, v in pairs:
+    pat = re.compile(r"^\s*(export\s+)?" + re.escape(k) + r"=")
+    for i, l in enumerate(lines):
+        if pat.match(l):
+            lines[i] = "%s=%s   # orch.sh config로 설정" % (k, v); break
+    else:
+        lines.append("%s=%s   # orch.sh config로 설정" % (k, v))
+open(f, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+EOF
+      echo "저장: $kv → $file"
+    fi
+    # 새로 읽어 실제로 적용되는 값을 보여 준다(프로젝트 설정이 사용자 설정을 덮을 수 있다)
+    bash "$SELF" config-show ;;
+  config-show)
+    echo "리뷰어:     $([[ $ORCH_REVIEW == 0 ]] && echo 끔 || echo "켬 — 난이도 $ORCH_REVIEW_MIN 이상 과제")"
+    echo "verify-law: $([[ $ORCH_VERIFY_LAW == 0 ]] && echo 끔 || echo "켬 — 코딩 과제($ORCH_VERIFY_LAW_CATS) 난이도 $ORCH_VERIFY_LAW_MIN 이상")"
+    echo "(설정 파일: 사용자 $USER_CONFIG$([[ -f $ORCH_CONFIG ]] && echo ", 프로젝트 $ORCH_CONFIG(우선)"))" ;;
   models) [[ -n $2 ]] && grep " $2 " "$ROOT/.orch/models.log" || cat "$ROOT/.orch/models.log" 2>/dev/null ;;
   which) T=$3; r=$(resolve "$2" "$T") || exit 2; set -- $r; spec=$1 m=$2 e=$3 cm=$4 alt=$5; choose
     echo "배분=$spec → $(model_id "$m") --effort $e codemode=$cm 계정=$ACCT$( [[ $alt == 1 ]] && echo " (${ALT_LABEL:-Fable 대체})")" ;;
@@ -483,5 +527,5 @@ case "$1" in
       if declare -f wt_force_rm >/dev/null; then wt_force_rm "$WTROOT/$T"; else rm -rf "$WTROOT/$T"; fi
       git -C "$ROOT" worktree prune; }
     git -C "$ROOT" branch -d "task/$T" && echo "merged $T" ;;
-  *) sed -n '2,43p' "$SELF" ;;
+  *) sed -n '2,42p' "$SELF" ;;
 esac

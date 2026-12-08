@@ -24,15 +24,16 @@ description: Herdr로 여러 Claude 일꾼을 병렬로 돌려 프로젝트를 �
 - `orch.sh doctor`로 버전·모델·계정 풀·shim·herdr 세션을 점검한다. 실행기를 고칠 때는 `ORCH_VERSION`을 올린다.
 
 ## 0. 리뷰·검증 켜고 끄기
-- 리뷰어와 verify-law는 설정으로 켜고 끈다(`config.sh`, 프로젝트 `.orch/config.sh`에 적으면 그 프로젝트만).
-  - `ORCH_REVIEW=1|0`, `ORCH_REVIEW_MIN=<난이도>`(기본 1: 모든 과제 리뷰)
-  - `ORCH_VERIFY_LAW=1|0`, `ORCH_VERIFY_LAW_MIN=<난이도>`(기본 3)
+- 리뷰어와 verify-law는 사용자가 설치할 때 고르고, 그 뒤에는 `/herdr-config` 명령이나 `orch.sh config`로 바꾼다. 설정 파일을 직접 고치지 않는다.
+  - 리뷰어: 켬(모든 과제) | 난이도 N 이상만 | 끔
+  - verify-law: **코딩 과제(`code`, `sec`)에만** 건다. 켬(코딩 난이도 N 이상, 기본 3) | 끔. 문서·PPT·조사 과제는 `+code`가 붙어도 verify-law를 걸지 않는다.
 - **과제마다 리뷰·검증 전에 `orch.sh policy T`를 보고 따른다.** `review=off`면 리뷰를 건너뛰고(`review-claude`도 리뷰어 없이 `VERDICT: SKIPPED`를 낸다) 인계·테스트를 지휘자가 확인한 뒤 병합한다. `verify_law=off`면 verify-law를 부르지 않는다.
-- 사용자가 "리뷰 꺼", "리뷰 없이 가", "검증 생략"이라고 하면 프로젝트 `.orch/config.sh`에 해당 값을 적고 알린다. 꺼진 상태에서 특정 과제만 리뷰하려면 `ORCH_REVIEW_FORCE=1 orch.sh review-claude …`.
+- 사용자가 대화로 "리뷰 꺼", "리뷰 없이 가", "검증은 4만", "이 프로젝트만 리뷰 켜"라고 하면 `orch.sh config review off`, `orch.sh config verify 4`, `orch.sh config review on --project`처럼 바로 바꾸고 결과 두 줄을 보여 준다. `--project`가 없으면 모든 프로젝트(사용자 설정), 있으면 그 프로젝트만이다. 프로젝트 값이 우선한다.
+- 꺼진 상태에서 특정 과제만 리뷰하려면 `ORCH_REVIEW_FORCE=1 orch.sh review-claude …`.
 - 보고에 리뷰·검증을 건너뛴 과제를 적는다.
 
 ## 0. 검증이 필요한 과제는 verify-law 스킬
-(`orch.sh policy T`가 `verify_law=on`일 때.) 코딩 난이도 3·4, 사용자가 직접 확인하던 것, 숫자·규칙이 조용히 틀릴 수 있는 과제는 **verify-law 스킬을 Skill 도구로 불러** 검증자·비판자·테스터를 개발자와 따로 띄운다(역할마다 새 탭, 파일로만 주고받음, 지휘자는 전달만). 그런 과제의 판정은 아래 3절의 리뷰어 하나로 끝내지 않는다. 쉬운 과제는 기본 법 테스터만.
+`orch.sh policy T`가 `verify_law=on`인 코딩 과제(기본: 코딩 난이도 3·4), 그리고 그중 사용자가 직접 확인하던 것, 숫자·규칙이 조용히 틀릴 수 있는 과제는 **verify-law 스킬을 Skill 도구로 불러** 검증자·비판자·테스터를 개발자와 따로 띄운다(역할마다 새 탭, 파일로만 주고받음, 지휘자는 전달만). 그런 과제의 판정은 아래 3절의 리뷰어 하나로 끝내지 않는다. 쉬운 과제는 기본 법 테스터만.
 
 ## 1. 모델 배분 — 카테고리 × 난이도
 

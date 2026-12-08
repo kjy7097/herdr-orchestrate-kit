@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# herdr-orchestrate-kit 제거: 스킬 두 개(herdr-orchestrate, verify-law)를 ~/.claude/skills 에서 뺀다.
+# herdr-orchestrate-kit 제거: 스킬 두 개(herdr-orchestrate, verify-law)와 /herdr-config 명령을 뺀다.
 # 지우지 않고 ~/.claude/skill-backups/<스킬>.removed-<날짜>로 옮긴다(되돌리기 쉽게). 여러 번 돌려도 된다.
 #
 #   ./uninstall.sh            # 스킬만 제거
@@ -31,6 +31,9 @@ for s in herdr-orchestrate verify-law; do
     echo "없음: $d"
   fi
 done
+
+c="${CLAUDE_COMMANDS_DIR:-$HOME/.claude/commands}/herdr-config.md"
+if [[ -f $c ]]; then mkdir -p "$BACKUP_DIR"; mv "$c" "$BACKUP_DIR/herdr-config.md.removed-$stamp"; echo "제거: $c"; fi
 
 if [[ $PURGE == 1 ]]; then
   prev="$HOME/.claude/orch-state/statusline-prev.json"
