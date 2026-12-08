@@ -405,7 +405,8 @@ case "$1" in
       powershell.exe -NoProfile -NonInteractive -Command "\$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$(ps_q "\"$exe\" --session $SESSION server"); CurrentDirectory=$(ps_q "$(winpath "${ROOT:-$HOME}")")}; exit \$r.ReturnValue" >/dev/null || die "herdr 서버 시작 실패"
     else
       slog="${TMPDIR:-/tmp}/herdr-server-$SESSION.log"
-      (cd "${ROOT:-$HOME}" && env -u CLAUDE_CONFIG_DIR nohup "$HERDR" --session "$SESSION" server >"$slog" 2>&1 &)
+      # 서브셸 전체의 입출력을 끊는다. 부른 쪽 파이프를 쥐고 있으면 'orch.sh server | …'가 끝나지 않는다.
+      ( cd "${ROOT:-$HOME}" || exit 1; exec env -u CLAUDE_CONFIG_DIR nohup "$HERDR" --session "$SESSION" server ) >"$slog" 2>&1 </dev/null &
     fi
     for i in $(seq 1 20); do running && { echo "herdr 세션 $SESSION: 시작함 (보기: herdr session attach $SESSION)"; exit 0; }; sleep 0.5; done
     [[ -n $slog ]] && tail -5 "$slog" >&2
