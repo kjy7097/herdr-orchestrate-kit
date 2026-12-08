@@ -1,0 +1,227 @@
+# herdr-orchestrate-kit
+
+Claude Code 세션 하나가 **지휘자**가 되어, [Herdr](https://herdr.dev) 터미널 탭 여러 개에 **Claude 일꾼**을 병렬로 띄워 프로젝트를 나눠 구현하게 하는 스킬 묶음이다.
+
+- **herdr-orchestrate**: 지휘자 운영법(SKILL.md)과 공용 실행기 `orch.sh`. 과제마다 `카테고리:난이도`(예: `code:4`)를 적으면 모델·effort를 골라 일꾼을 띄우고, git worktree로 과제를 나누고, 인계 → 리뷰 → 병합까지 진행한다. 사용 한도에 걸린 일꾼은 자동으로 다른 계정·모델로 이어서 띄운다.
+- **verify-law**: 검증이 중요한 과제(코딩 난이도 3·4 등)에서 검증자·비판자·테스터를 개발자와 따로 띄워 파일로만 주고받게 하는 리뷰 절차. 통과한 검증안은 "법(laws/)"으로 쌓여 다음 과제에 다시 쓴다. herdr-orchestrate가 필요할 때 부른다.
+
+## 구성도
+
+### 전체 구조
+
+```mermaid
+flowchart TB
+    U([사용자]) -->|"herdr로 해"| C
+
+    subgraph CC["Claude Code"]
+        C["지휘자 세션<br/>(herdr-orchestrate 스킬)"]
+    end
+
+    C -->|"계획·과제 분할<br/>지시서 .orch/tasks/T.md"| O
+
+    subgraph SK["~/.claude/skills/herdr-orchestrate"]
+        O["bin/orch.sh<br/>공용 실행기"]
+        CFG["config.sh<br/>모델 ID·배분표·선택 기능"]
+        P["bin/pool.py<br/>계정 풀 (선택)"]
+        CFG -.-> O
+        O -.->|계정이 여러 개일 때만| P
+    end
+
+    UCFG["~/.config/herdr-orchestrate/config.sh<br/>사용자 덮어쓰기"] -.-> O
+    PCFG["프로젝트 .orch/config.sh<br/>세션명·TEST_CMD"] -.-> O
+
+    O -->|"pane run / send-text"| H
+
+    subgraph H["herdr 세션 (프로젝트마다 하나)"]
+        W1["탭: 일꾼 T1<br/>code:4 → Fable high"]
+        W2["탭: 일꾼 T2<br/>doc:2 → Opus medium"]
+        R1["탭: 리뷰어<br/>review → Fable high"]
+    end
+
+    subgraph G["git 저장소"]
+        M[("main")]
+        WT1[("worktree task/T1")]
+        WT2[("worktree task/T2")]
+    end
+
+    W1 --> WT1
+    W2 --> WT2
+    R1 -.->|"diff 읽고 .orch/review/T.md"| WT1
+    WT1 -->|"인계 커밋 → 리뷰 PASS → merge --no-ff"| M
+    WT2 --> M
+
+    P -.->|"5시간·주간·Fable 사용률"| ACC["~/.claude<br/>~/.claude-accounts/*"]
+```
+
+### 과제 하나의 흐름
+
+```mermaid
+sequenceDiagram
+    participant C as 지휘자
+    participant O as orch.sh
+    participant W as 일꾼 (herdr 탭)
+    participant R as 리뷰어 (herdr 탭)
+    C->>C: 지시서 tasks/T.md 작성 (배분: code:4)
+    C->>O: wt T → pane → worker auto
+    O->>W: 모델·effort·계정 골라 claude 실행 + 과제 전달
+    C->>O: watch T (백그라운드)
+    loop 30초마다
+        O->>W: 화면 확인 — 한도에 걸렸으면 끄고 다른 계정/모델로 이어서
+    end
+    W-->>O: 인계 메모 커밋 (.orch/handoff/T.md)
+    C->>O: review-claude T
+    O->>R: 리뷰 실행
+    R-->>C: VERDICT: PASS / FIX
+    alt FIX
+        C->>O: 같은 worktree에 일꾼 다시 (최대 2라운드)
+    else PASS
+        C->>O: merge T → main에서 전체 테스트
+    end
+```
+
+### verify-law (검증이 중요한 과제)
+
+```mermaid
+flowchart LR
+    V["검증자<br/>plans/T.md"] --> K["비판자<br/>critic/T.md"]
+    K -->|REVISE| V
+    K -->|"PASS → laws/ 공포"| X
+    D["개발자<br/>(검증안은 못 봄)"] -->|구현 인계| X["테스터<br/>results/T.md"]
+    X --> V2["검증자<br/>결과 검토"]
+    V2 -->|불합격 fail/T-rN.md| D
+    V2 -->|합격| MG["병합"]
+```
+
+역할마다 따로 띄운 세션(새 탭)이 정해진 파일로만 주고받는다. 지휘자는 전달·순서만 맡고 판정을 대신하지 않는다.
+
+## 요구사항
+
+| 필요 | 비고 |
+|---|---|
+| [Claude Code](https://claude.com/claude-code) | 로그인된 계정 하나면 된다 |
+| [herdr](https://herdr.dev) | 터미널 에이전트 멀티플렉서(Apache-2.0). 없으면 `install.sh`가 Homebrew로 설치한다 |
+| git | worktree로 과제를 나눈다 |
+| python3 | 계정 풀·폴더 신뢰 등록 도우미 |
+| bash | 맥 기본 bash 3.2, 리눅스 bash 5 모두 된다 |
+
+맥·리눅스용이다.
+
+## 설치
+
+```bash
+gh repo clone <owner>/herdr-orchestrate-kit && cd herdr-orchestrate-kit && ./install.sh
+```
+
+`install.sh`가 하는 일(여러 번 돌려도 된다):
+1. `herdr`가 없으면 `brew install herdr`. Homebrew가 없으면 공식 설치 방법을 안내한다:
+   - `curl -fsSL https://herdr.dev/install.sh | sh` (`~/.local/bin/herdr`에 설치. `~/.local/bin`을 PATH에 넣는다)
+   - `mise use -g herdr`, 또는 [릴리스 실행 파일](https://github.com/herdrdev/herdr/releases)
+2. 스킬 두 개를 `~/.claude/skills/`에 복사한다. 이미 있고 내용이 다르면 `~/.claude/skill-backups/<스킬>.bak-<날짜>`로 옮겨 둔다(skills 폴더 안에 백업을 두면 같은 이름의 스킬이 두 번 읽히기 때문).
+3. 실행 권한을 주고, 문법·`orch.sh version`으로 설치를 확인한다.
+4. 재설치해도 남는 사용자 설정 파일 `~/.config/herdr-orchestrate/config.sh`를 (없을 때만) 만든다.
+
+herdr를 직접 설치하려면 `./install.sh --no-herdr`.
+
+**처음 한 번**: 일꾼은 무인으로 돌아야 해서 `--dangerously-skip-permissions`로 뜬다. 터미널에서 `claude --dangerously-skip-permissions`를 한 번 직접 실행해 경고에 동의해 둔다. 일꾼은 자기 git worktree 안에서만 일하도록 지시받지만, 권한 확인 없이 명령을 실행한다는 점을 알고 쓴다.
+
+## 사용 예
+
+Claude Code에서 프로젝트를 열고 계획을 세운 뒤:
+
+```
+> 이 계획 herdr로 해
+```
+
+지휘자가 하는 일(스킬이 안내한다):
+
+```bash
+S=~/.claude/skills/herdr-orchestrate
+env -u CLAUDE_CONFIG_DIR herdr --session myproj server &   # 프로젝트 전용 herdr 세션
+$S/bin/orch.sh init . myproj                                # .orch/config.sh, .orch/bin/orch.sh(shim), WORKER.md
+
+O=.orch/bin/orch.sh
+wt=$($O wt T1)              # worktree + 브랜치 task/T1
+p=$($O pane "$wt" T1)       # 새 탭
+$O worker auto w-t1 "$p" T1 # 지시서의 "배분: code:4" 대로 띄움
+$O watch T1 "$p" w-t1       # 인계 커밋까지 대기(한도 자동 대체)
+$O review-claude T1 "$p2" "$wt"
+$O merge T1
+```
+
+진행 상황은 다른 터미널에서 `herdr session attach myproj`로 본다. 배분이 어떤 모델로 풀리는지만 보려면 `orch.sh which code:4`.
+
+## 모델 배분과 바꾸는 법
+
+| 카테고리 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| `code` | Opus medium | Opus high | Opus xhigh | Fable high |
+| `doc` | Sonnet high | Opus medium | Sonnet xhigh | Opus xhigh |
+| `ppt` | Sonnet medium | Sonnet high | Sonnet xhigh | Opus xhigh |
+| `research` | Sonnet high | Opus medium | Opus high | Opus xhigh |
+| `review` | Fable high | | | |
+| `sec` (보안 전용) | Opus medium | Opus high | Opus xhigh | Mythos high |
+
+기본 모델 ID: Fable `claude-fable-5-2`, Opus `claude-opus-5-5`, Sonnet `claude-sonnet-5-5`, Mythos `claude-mythos-5-2`.
+
+그 모델에 접근할 수 없으면 `~/.config/herdr-orchestrate/config.sh`에 적는다(전체 항목은 스킬 폴더의 `config.sh`):
+
+```bash
+MODEL_FABLE=claude-opus-5-5      # Fable 등급을 Opus로
+ALLOC_code_4="opus xhigh"        # 배분표 칸 하나만 바꾸기 (ALLOC_<카테고리>_<난이도>, ALLOC_review)
+ORCH_CODE_MODE=0                 # 실험적 코드모드를 쓸 수 없는 환경
+```
+
+설정은 `스킬 config.sh → ~/.config/herdr-orchestrate/config.sh → 프로젝트 .orch/config.sh → 환경변수` 순서로 읽고 뒤가 이긴다.
+
+**Mythos**는 승인된 조직·계정만 쓸 수 있는 보안 전용 모델이라 기본으로 꺼져 있다(`ORCH_MYTHOS=0`, 이때 `sec:4`는 Fable high). 승인된 계정이 있으면 `ORCH_MYTHOS=1`로 켜고, 계정 풀을 쓰면 `ORCH_MYTHOS_EMAILS` 또는 `ORCH_MYTHOS_ACCOUNTS`로 허용 계정을 정한다.
+
+## 선택 기능: 계정 풀
+
+계정이 하나면 아무것도 안 해도 된다. 일꾼은 기본 `~/.claude` 계정으로 뜬다. 한도에 걸리면 Fable 과제는 Opus xhigh로 이어서 하고, 5시간·주간 전체 한도는 리셋을 기다린다.
+
+Claude 계정이 여러 개면 묶어서 하나의 사용량처럼 쓸 수 있다.
+
+```bash
+mkdir -p ~/.claude-accounts/team2
+CLAUDE_CONFIG_DIR=~/.claude-accounts/team2 claude    # 안에서 /login
+~/.claude/skills/herdr-orchestrate/bin/orch.sh usage refresh
+```
+
+`~/.claude-accounts/` 아래에 로그인된 계정이 하나라도 있으면 풀이 자동으로 켜진다(`ORCH_POOL=auto`). 켜지면:
+- 일꾼마다 계정별 5시간·주간·Fable 사용률(`/usage`와 같은 출처, 10분 캐시)을 읽고, 상한(5시간 90%·주간 95%·Fable 95%) 안의 계정 중 **주간 리셋이 가장 빠른 계정부터** 쓴다.
+- Fable이 남은 계정의 주간 몫은 Fable 과제를 위해 남겨 둔다(`ORCH_FABLE_RESERVE`, 기본 70%).
+- 한도에 걸리면 그 계정을 리셋 시각까지 빼고 다른 계정으로 이어서 띄운다.
+- `ORCH_POOL=0`이면 끄고, 프로젝트 config에 `ORCH_ACCOUNT=<이름>`이면 그 프로젝트를 한 계정에 고정한다. 폴더 위치는 `ORCH_ACCOUNTS_DIR`로 바꾼다.
+- 상태줄(선택): `python3 ~/.claude/skills/herdr-orchestrate/bin/install_statusline.py`로 모든 계정 설정에 사용량 상태줄을 등록한다(기존 값은 백업).
+
+## 제거
+
+```bash
+./uninstall.sh            # 스킬 두 개를 ~/.claude/skill-backups/<스킬>.removed-<날짜>로 옮김
+./uninstall.sh --purge    # + 사용자 설정(~/.config/herdr-orchestrate)과 계정 풀 상태(~/.claude/orch-state)
+```
+
+herdr는 지우지 않는다(`brew uninstall herdr` 또는 `~/.local/bin/herdr` 삭제). 프로젝트의 `.orch/` 폴더도 그대로 둔다.
+
+## 파일
+
+```
+install.sh / uninstall.sh
+skills/herdr-orchestrate/
+  SKILL.md                    지휘자 운영법
+  config.sh                   모델 ID·배분표·선택 기능 기본값
+  bin/orch.sh                 공용 실행기
+  bin/pool.py                 계정 풀(선택)
+  bin/usage_api.py            계정별 사용량 읽기(API)
+  bin/usage_probe.py          계정별 사용량 읽기(/usage 화면, API가 안 될 때)
+  bin/statusline.py           상태줄(선택)
+  bin/install_statusline.py   상태줄 등록(선택)
+  templates/                  프로젝트 .orch/ 뼈대(config.sh, shim, WORKER.md, 폴더 신뢰 등록)
+skills/verify-law/
+  SKILL.md                    검증 법전 운영법
+  templates/                  .orch/verify/README.md와 역할별 지시서 틀
+```
+
+## 라이선스
+
+정하지 않았다.

@@ -1,0 +1,466 @@
+#!/usr/bin/env bash
+# herdr-orchestrate 공용 실행기. 모든 프로젝트가 이 파일 하나를 쓴다.
+# 프로젝트에는 설정(.orch/config.sh)과 이 파일을 부르는 짧은 shim(.orch/bin/orch.sh)만 둔다.
+# 그래서 스킬만 고치면 다음 호출부터 모든 프로젝트가 같은 버전을 쓴다. bash 3.2(맥)·bash 5(리눅스) 겸용.
+#
+#   orch.sh init <프로젝트 루트> <herdr 세션명>    # .orch 뼈대·config.sh·shim 생성(옛 orch.sh는 .bak로 보관)
+#   orch.sh version | doctor                       # 실행기 버전, 설정·shim·herdr 점검
+#   orch.sh wt <TASK> [base]                       # worktree $WTROOT/<TASK>(브랜치 task/<TASK>) 생성 + 폴더 신뢰 등록, 경로 출력
+#   orch.sh pane <cwd> [탭이름]                    # 일꾼마다 새 탭(칸 나누기 금지), pane id 출력
+#   orch.sh worker <배분> <name> <pane> <TASK>    # 일꾼 시작. 프롬프트만 보내고 반환(Fable이면 25초 한도 감시)
+#   orch.sh watch <TASK> <pane> <name> [분]        # 인계 커밋까지 대기, 도중 한도면 자동 대체
+#   orch.sh limited <pane>                         # 한도 화면이면 종료 코드 0
+#   orch.sh sweep                                  # 모든 탭을 훑어 한도에 걸린 일꾼·리뷰어를 대체
+#   orch.sh fallback <name> <pane> <TASK> [배분]   # 한도에 걸린 일꾼을 끄고 같은 pane·worktree에서 이어서
+#   orch.sh review-claude <TASK> <pane> <wt> [배분] [base]  # Claude 리뷰어(기본 review=Fable high, 코드모드). REVIEW_WAIT=1이면 판정 출력 후 종료
+#   orch.sh handoff <TASK> [pane] [name]           # 인계·리뷰 메모가 커밋돼 있으면 출력(없으면 1). pane을 주면 한도도 확인
+#   orch.sh review <TASK> <pane> <wt>              # Codex 리뷰어(선택, Codex 크레딧이 있을 때)
+#   orch.sh models [TASK]                          # 과제별로 실제 띄운 모델·계정 기록(.orch/models.log) — 사용자 보고용
+#   orch.sh usage [refresh]                        # 계정 풀(선택 기능): 계정별 5시간·주간·Fable 사용률과 도는 일꾼 수
+#   orch.sh which <배분>                           # 배분이 어떤 모델·effort·코드모드로 풀리는지만 출력
+#   orch.sh exit <pane>                            # pane의 claude 종료(확인창 Esc → /exit → Ctrl+C 두 번, 꺼졌는지 확인)
+#   orch.sh merge <TASK>                           # $BASE에 --no-ff 병합 + worktree·브랜치 정리
+#
+# 배분 = <카테고리>:<난이도>[+code]  (괄호는 상대 비용, Sonnet 5.5 Max=100. Max effort는 쓰지 않는다)
+#   난이도 1 단순(틀대로, 틀리면 바로 보임)  2 보통(할 일은 분명한데 손이 많이 감)
+#          3 까다로움(판단이 조금 필요, 틀리면 다시 해야 함)  4 어려움(설계·판단이 핵심, 틀려도 조용히 결과가 망가짐)
+#   code      1 Opus medium(25)   2 Opus high(33)     3 Opus xhigh(60)    4 Fable high(102)
+#   doc       1 Sonnet high(16)   2 Opus medium(25)   3 Sonnet xhigh(33)  4 Opus xhigh(60)   보고서·사업계획·문서
+#   ppt       1 Sonnet medium(9)  2 Sonnet high(16)   3 Sonnet xhigh(33)  4 Opus xhigh(60)   PPT·엑셀·발표자료
+#   research  1 Sonnet high(16)   2 Opus medium(25)   3 Opus high(33)     4 Opus xhigh(60)   조사·요약·정리
+#   review    Fable high (리뷰는 항상)
+#   sec       1 Opus medium  2 Opus high  3 Opus xhigh  4 Mythos 5.2 high   보안·방어 전용. review-sec = Mythos high
+#             Mythos는 ORCH_MYTHOS=1일 때만(승인된 계정 전용). 아니거나 막히면 Fable high → Opus xhigh
+#   auto      지시서 .orch/tasks/<TASK>.md 의 "배분: code:4" 줄을 읽는다
+#   코드모드: code·review는 항상 켠다. 다른 카테고리도 코드를 고치면 +code를 붙인다(예: doc:3+code).
+#   모델 ID·배분표 칸은 스킬의 config.sh(또는 ~/.config/herdr-orchestrate/config.sh)에서 바꾼다.
+#   계정 풀(선택): 계정이 여러 개면 상한(5시간<90%·주간<95%·Fable<95%) 안의 계정 중 주간 리셋이 가장 빠른 계정부터 쓴다.
+#   한도에 걸리면 그 계정을 "resets …" 시각까지 풀에서 빼고 다른 계정으로 이어서 띄운다. Fable 여유가 있는 계정이
+#   하나도 없을 때만 Opus xhigh로 대체한다. ORCH_POOL=0이면 풀 없이 지휘 세션 계정, ORCH_ACCOUNT=<계정>이면 고정.
+#   옛 이름: fable=code:4, opus-high=code:2, opus=code:1, sonnet=research:1, opusmax=code:4의 Fable 대체(Opus xhigh)
+ORCH_VERSION=1.0.0
+SELF="${BASH_SOURCE[0]}"
+SKILL_DIR=$(cd "$(dirname "$SELF")/.." && pwd)
+TRUST_PY="$SKILL_DIR/templates/trust_dir.py"
+die() { echo "orch: $*" >&2; exit 1; }
+lower() { echo "$1" | tr '[:upper:]' '[:lower:]'; }
+
+# ---- 설정 읽기: 전역(스킬 config.sh → 사용자 덮어쓰기) → 프로젝트(shim이 넘긴 ORCH_CONFIG 또는 git 최상위의 .orch/config.sh)
+# shellcheck disable=SC1090
+[[ -f $SKILL_DIR/config.sh ]] && source "$SKILL_DIR/config.sh"
+USER_CONFIG=${HERDR_ORCH_USER_CONFIG:-$HOME/.config/herdr-orchestrate/config.sh}
+# shellcheck disable=SC1090
+[[ -f $USER_CONFIG ]] && source "$USER_CONFIG"
+if [[ -z $ORCH_CONFIG ]]; then
+  top=$(git rev-parse --show-toplevel 2>/dev/null) && ORCH_CONFIG="$top/.orch/config.sh"
+fi
+export ORCH_CONFIG
+if [[ $1 != init && $1 != version && $1 != help && -n $1 ]]; then
+  # usage·which는 프로젝트 밖(설정 없음)에서도 본다
+  [[ -f $ORCH_CONFIG || $1 == usage || $1 == which ]] || die "설정이 없다($ORCH_CONFIG). 'orch.sh init <루트> <세션>'으로 만든다."
+  # shellcheck disable=SC1090
+  [[ -f $ORCH_CONFIG ]] && source "$ORCH_CONFIG"
+fi
+MODEL_FABLE=${MODEL_FABLE:-claude-fable-5-2}; MODEL_MYTHOS=${MODEL_MYTHOS:-claude-mythos-5-2}
+MODEL_OPUS=${MODEL_OPUS:-claude-opus-5-5};   MODEL_SONNET=${MODEL_SONNET:-claude-sonnet-5-5}
+ORCH_MYTHOS=${ORCH_MYTHOS:-0}
+ORCH_CODE_MODE=${ORCH_CODE_MODE:-1}
+CODEX_MODEL=${CODEX_MODEL:-gpt-6.2-astra}
+ORCH_ACCOUNTS_DIR=${ORCH_ACCOUNTS_DIR:-$HOME/.claude-accounts}
+export ORCH_ACCOUNTS_DIR ORCH_MYTHOS_EMAILS ORCH_MYTHOS_ACCOUNTS ORCH_POOL_EXCLUDE ORCH_CONDUCTOR_ACCOUNT \
+  ORCH_MAX_SESSION ORCH_MAX_WEEK ORCH_MAX_FABLE ORCH_FABLE_RESERVE ORCH_USAGE_TTL
+WTROOT=${WTROOT:-$ROOT-wt}
+BASE=${BASE:-main}
+WORKSPACE=${WORKSPACE:-}             # 비우면 세션의 첫 작업 공간(없으면 만든다)
+REVIEW_WAIT=${REVIEW_WAIT:-1}        # 1: review-claude가 리뷰 커밋까지 기다림 / 0: 띄우고 바로 반환(handoff로 확인)
+REVIEW_MIN=${REVIEW_MIN:-30}
+REVIEW_EXTRA=${REVIEW_EXTRA:-}       # 리뷰 프롬프트 끝에 붙일 프로젝트 요구(영문)
+TEST_CMD=${TEST_CMD:-}
+REVIEW_FOCUS=${REVIEW_FOCUS:-"correctness bugs (especially errors that would silently produce wrong results), constraint violations"}
+if [[ -z $HERDR ]]; then
+  HERDR=$(command -v herdr 2>/dev/null)
+  for c in /opt/homebrew/bin/herdr "$HOME/.local/bin/herdr" /usr/local/bin/herdr; do [[ -z $HERDR && -x $c ]] && HERDR=$c; done
+fi
+hd() { "$HERDR" --session "$SESSION" "$@"; }
+# 실행기 버전이 바뀐 뒤 이 프로젝트에서 처음 부르면 한 번 알린다. 오래 켜 둔 지휘 세션이 옛 규칙으로 지휘하지 않게.
+if [[ -n $ROOT && -d $ROOT/.orch && $(cat "$ROOT/.orch/.orch-version" 2>/dev/null) != "$ORCH_VERSION" ]]; then
+  echo "orch: 공용 실행기가 $ORCH_VERSION 으로 바뀌었다. 지휘자는 $SKILL_DIR/SKILL.md 를 지금 다시 읽는다(배분은 '배분: code:4' 형식, 'worker auto', 'watch', 'models')." >&2
+  echo "$ORCH_VERSION" > "$ROOT/.orch/.orch-version" 2>/dev/null
+fi
+# ---- 계정 풀(선택 기능): 이 기기의 계정들(default=~/.claude, $ORCH_ACCOUNTS_DIR/*)을 하나의 사용량처럼 쓴다.
+# 일꾼마다 여유가 있는 계정으로 띄운다(bin/pool.py, 사용량을 10분마다 읽음). 계정은 일꾼 탭마다 CLAUDE_CONFIG_DIR로 지정한다.
+# ORCH_POOL=auto(기본)면 $ORCH_ACCOUNTS_DIR 에 로그인된 계정이 있을 때만 켠다. 계정 하나면 ~/.claude 그대로 돈다.
+POOL_PY="$SKILL_DIR/bin/pool.py"
+pool() { python3 "$POOL_PY" "$@"; }
+ORCH_POOL=${ORCH_POOL:-auto}
+if [[ $ORCH_POOL == auto ]]; then
+  [[ $(pool accounts 2>/dev/null | grep -c .) -gt 1 ]] && ORCH_POOL=1 || ORCH_POOL=0
+fi
+if [[ -n $CLAUDE_CONFIG_DIR && $(cd "$CLAUDE_CONFIG_DIR" 2>/dev/null && pwd -P) != $(cd "$HOME/.claude" 2>/dev/null && pwd -P) ]]; then
+  CALLER_ACCT=$(basename "$CLAUDE_CONFIG_DIR"); CALLER_DIR=$CLAUDE_CONFIG_DIR
+else
+  CALLER_ACCT=default; CALLER_DIR=
+fi
+use_acct() {
+  ACCT=$1
+  if [[ $1 == default ]]; then ACCT_ENV="unset CLAUDE_CONFIG_DIR"
+  else
+    local d="$ORCH_ACCOUNTS_DIR/$1"; [[ $1 == "$CALLER_ACCT" && -n $CALLER_DIR ]] && d=$CALLER_DIR
+    ACCT_ENV="export CLAUDE_CONFIG_DIR='$d'"
+  fi; }
+use_acct "${ORCH_ACCOUNT:-$CALLER_ACCT}"
+WSP="You are an unattended Herdr worker building one task of an already-approved plan. Do not brainstorm, do not write plans, do not ask questions. Follow .orch/WORKER.md and your task brief. Work only inside the current git worktree."
+RSP="You are an unattended Herdr reviewer. Do not brainstorm or ask questions. Do not modify code; only write and commit your review file."
+
+# ---- 배분 → 모델·effort·코드모드
+# 기본 배분표. config.sh의 ALLOC_<카테고리>_<난이도>(ALLOC_review, ALLOC_review_sec)가 있으면 그 칸은 그 값을 쓴다.
+table_default() { case "$1" in
+  code:1) echo "opus medium" ;;   code:2) echo "opus high" ;;    code:3) echo "opus xhigh" ;;   code:4|review) echo "fable high" ;;
+  doc:1) echo "sonnet high" ;;    doc:2) echo "opus medium" ;;   doc:3) echo "sonnet xhigh" ;;  doc:4) echo "opus xhigh" ;;
+  ppt:1) echo "sonnet medium" ;;  ppt:2) echo "sonnet high" ;;   ppt:3) echo "sonnet xhigh" ;;  ppt:4) echo "opus xhigh" ;;
+  research:1) echo "sonnet high" ;; research:2) echo "opus medium" ;; research:3) echo "opus high" ;; research:4) echo "opus xhigh" ;;
+  # 보안·방어 전용. Mythos는 승인된 조직·계정의 보안 목적에만 쓴다. 일반 과제(code·doc·ppt·research·review)에는 쓰지 않는다.
+  sec:1) echo "opus medium" ;;    sec:2) echo "opus high" ;;     sec:3) echo "opus xhigh" ;;    sec:4|review-sec) echo "mythos high" ;;
+  *) return 1 ;; esac; }
+table() {
+  local v="ALLOC_$(echo "$1" | tr ':-' '__')"
+  table_default "$1" >/dev/null || return 1
+  if [[ -n ${!v} ]]; then echo "${!v}"; else table_default "$1"; fi; }
+legacy() { case "$1" in   # 옛 tier 이름(기존 지시서·메모 호환)
+  fable) echo code:4 ;; opus-high) echo code:2 ;; opus) echo code:1 ;; sonnet) echo research:1 ;;
+  opusmax|fable-alt) echo 'code:4!alt' ;; *) echo "$1" ;; esac; }
+model_id() { case "$1" in fable) echo "$MODEL_FABLE" ;; mythos) echo "$MODEL_MYTHOS" ;; opus) echo "$MODEL_OPUS" ;; sonnet) echo "$MODEL_SONNET" ;; *) echo "$1" ;; esac; }
+brief_spec() { # 지시서의 "배분: code:4" 줄
+  local f; for f in "$ROOT/.orch/tasks/$1.md" "$WTROOT/$1/.orch/tasks/$1.md"; do
+    [[ -f $f ]] && { grep -m1 -E '^[*_ ]*(배분|Allocation)[*_ ]*:' "$f" | sed -E 's/^[^:]*:[*_ ]*//; s/[` ]//g; s/[(].*//'; return; }
+  done; }
+# resolve <배분> [TASK] → "배분 모델 effort 코드모드(0/1) 대체여부(0/1)"
+resolve() {
+  local s=$1 cm=0 alt=0 me m e
+  [[ $s == auto ]] && { s=$(brief_spec "$2"); [[ -n $s ]] || { echo "orch: $2 지시서에 '배분: <카테고리>:<난이도>' 줄이 없다" >&2; return 1; }; }
+  s=$(legacy "$s")
+  [[ $s == *'!alt' ]] && { alt=1; s=${s%!alt}; }
+  [[ $s == *+code ]] && { cm=1; s=${s%+code}; }
+  [[ $s == code:* || $s == review || $s == sec:* || $s == review-sec ]] && cm=1
+  me=$(table "$s") || { echo "orch: 모르는 배분 '$1' (예: code:4, doc:2, ppt:1, research:3, doc:3+code)" >&2; return 1; }
+  m=${me% *}; e=${me#* }
+  # Mythos를 쓰지 않는 설치(기본)는 보안 과제도 Fable high로 띄운다.
+  [[ $m == mythos && $ORCH_MYTHOS != 1 ]] && { m=fable; e=high; }
+  if [[ ( $m == fable || $m == mythos ) && $alt == 1 ]]; then m=opus; e=xhigh; else alt=0; fi
+  [[ $ORCH_CODE_MODE == 1 ]] || cm=0
+  echo "$s $m $e $cm $alt"; }
+# choose: 모델(m e alt)을 보고 계정을 고른다(ACCT 설정). Fable 여유가 있는 계정이 하나도 없으면 Opus xhigh로 바꾼다.
+choose() {
+  local a=
+  ALT_LABEL="Fable 대체"
+  if [[ $m == mythos && ( -n $ORCH_ACCOUNT || $ORCH_POOL == 0 ) ]]; then
+    # 계정 고정 프로젝트나 풀을 끈 설치는 Mythos도 그 계정에서만 띄운다.
+    use_acct "${ORCH_ACCOUNT:-$CALLER_ACCT}"; return 0
+  fi
+  if [[ $m == mythos ]]; then
+    # Mythos는 허용된 계정(pool.py: ORCH_MYTHOS_EMAILS/ORCH_MYTHOS_ACCOUNTS)에만. 모두 막히면 Fable → Opus xhigh.
+    a=$(pool pick mythos "$CALLER_ACCT")
+    if [[ -z $a ]]; then
+      echo "orch: Mythos를 쓸 수 있는 계정에 여유가 없다 → Fable high로 띄움(보안 요청 일부를 거절할 수 있음)" >&2
+      m=fable e=high ALT_LABEL="Mythos 대체"; alt=1
+      a=$(pool pick fable "$CALLER_ACCT")
+      [[ -n $a ]] || { echo "orch: Fable 여유도 없다 → Opus xhigh로 띄움" >&2; m=opus e=xhigh; }
+    fi
+    [[ -n $a ]] || a=$(pool pick other "$CALLER_ACCT")
+    [[ -n $a ]] || a=$CALLER_ACCT
+    use_acct "$a"; return 0
+  fi
+  if [[ -n $ORCH_ACCOUNT || $ORCH_POOL == 0 ]]; then
+    use_acct "${ORCH_ACCOUNT:-$CALLER_ACCT}"
+    if [[ $m == fable ]] && pool flagged "$ACCT" fable; then echo "orch: $ACCT 계정 Fable 한도 기록 → Opus xhigh로 띄움" >&2; m=opus e=xhigh alt=1; fi
+    return 0
+  fi
+  if [[ $m == fable ]]; then
+    a=$(pool pick fable "$CALLER_ACCT")
+    [[ -n $a ]] || { echo "orch: Fable 여유가 있는 계정이 없다 → Opus xhigh로 띄움" >&2; m=opus e=xhigh alt=1; }
+  fi
+  [[ -n $a ]] || a=$(pool pick other "$CALLER_ACCT")
+  [[ -n $a ]] || { a=$CALLER_ACCT; echo "orch: 계정 풀에 여유 있는 계정이 없다(한도·읽기 실패) → 지휘 세션 계정 $a로 띄움" >&2; }
+  use_acct "$a"; }
+# 한도 화면 문구는 자주 바뀐다. 지금까지 본 것:
+#   "You've reached your Fable limit … Switch models?", "Fable limit reached · continuing on …",
+#   "You've hit your Fable limit · resets <날짜> at <시각> … Stop and wait / Wait here / Switch to usage credits",
+#   "Usage limit reached · set to continue automatically at <시각>"
+# 사용량 경고 띠("… of your weekly Fable limit · resets <날짜>")는 한도가 아니다. 막힘 화면에만 나오는 말만 본다
+# (경고 띠를 막힘으로 오판하면 여유 있는 계정이 며칠씩 풀에서 빠진다). 종류는 LIMIT_KIND(fable|mythos|all).
+is_limited() {
+  local s; s=$(hd pane read "$1" 2>/dev/null); LIMIT_KIND=
+  if [[ $s == *"Mythos limit"* ]]; then
+    [[ $s == *"hit your Mythos limit"* || $s == *"reached your Mythos limit"* || $s == *"Mythos limit reached"* || $s == *"usage credits"* || $s == *"Stop and wait"* || $s == *"limit to reset"* ]] && { LIMIT_KIND=mythos; return 0; }
+    return 1
+  fi
+  if [[ $s == *"Fable limit"* ]]; then
+    # 5시간 한도 창과 주간 Fable 경고 띠가 함께 보일 수 있다. Fable 이름이 든 막힘 문구만 Fable로 — 나머지는 아래 전체 한도 검사로.
+    [[ $s == *"hit your Fable limit"* || $s == *"reached your Fable limit"* || $s == *"Fable limit reached"* ]] && { LIMIT_KIND=fable; return 0; }
+  fi
+  if [[ $s == *"limit"* && ( $s == *"hit your"* || $s == *"reached your"* ) && ( $s == *"Stop and wait"* || $s == *"usage credits"* || $s == *"limit to reset"* ) ]]; then
+    LIMIT_KIND=all; return 0
+  fi
+  if [[ $s == *"Usage limit reached"* && ( $s == *"ontinu"*"automatically"* || $s == *"limit resets"* ) ]]; then
+    LIMIT_KIND=all; return 0
+  fi
+  return 1; }
+# mark_limited <pane> <계정> <fable|all>: 화면의 "resets Nov 30 at 12pm" 같은 문구로 풀리는 시각을 구해
+# 그 계정을 그때까지 풀에서 뺀다(~/.claude/orch-state, 기기 공용). 못 읽으면 12시간 뒤.
+mark_limited() {
+  local scr until; scr=$(hd pane read "$1" 2>/dev/null)
+  until=$(printf '%s' "$scr" | python3 -c '
+import re, sys, time, datetime as D
+t = sys.stdin.read()
+# 예: "resets Nov 30 at 12pm", "resets Dec 4, 6am (UTC)", "resets 10pm (Asia/Seoul)". 괄호 안 시간대가 있으면 그 시간대로 읽는다.
+m = re.search(r"resets\s+(?:on\s+)?(?:([A-Z][a-z]{2})\w*\s+(\d{1,2})(?:,?\s+\d{4})?,?\s*(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?", t, re.I)
+u = None
+if m:
+    mon, day, h, mi, ap, tzn = m.groups(); h = int(h) % 12 + (12 if ap.lower() == "pm" else 0); mi = int(mi or 0)
+    tz = None
+    if tzn:
+        try:
+            from zoneinfo import ZoneInfo; tz = ZoneInfo(tzn.strip())
+        except Exception:
+            tz = D.timezone.utc if tzn.strip().upper() in ("UTC", "GMT") else None
+    now = D.datetime.now(tz) if tz else D.datetime.now()
+    try:
+        if mon:
+            d = D.datetime.strptime("%s %s %d" % (mon[:3].title(), day, now.year), "%b %d %Y").replace(hour=h, minute=mi, tzinfo=tz)
+            if d < now - D.timedelta(days=1): d = d.replace(year=now.year + 1)
+        else:
+            d = now.replace(hour=h, minute=mi, second=0, microsecond=0)
+            if d <= now: d += D.timedelta(days=1)
+        u = int(d.timestamp())
+    except ValueError:
+        pass
+print(u or int(time.time()) + 12 * 3600)' 2>/dev/null)
+  [[ $until =~ ^[0-9]+$ ]] || until=$(( $(date +%s) + 43200 ))
+  pool mark "${2:-$ACCT}" "${3:-fable}" "$until"
+  echo "orch: ${2:-$ACCT} 계정 ${3:-fable} 한도 → $(date -r "$until" '+%m-%d %H:%M' 2>/dev/null || date -d "@$until" '+%m-%d %H:%M')까지 풀에서 뺌" >&2; }
+# 한도에 걸린 뒤 다시 띄울 배분: 풀이 켜져 있으면 같은 배분(걸린 계정은 빠졌으니 다른 계정이 골라지고,
+# Fable 여유가 있는 계정이 없으면 choose가 Opus xhigh로 바꾼다). 풀이 꺼져 있으면 Fable 한도는 !alt, 전체 한도는 대체 불가.
+next_spec() {
+  if [[ -z $ORCH_ACCOUNT && $ORCH_POOL != 0 ]]; then echo "$1"
+  elif [[ -n $ORCH_ACCOUNT && ( $1 == sec:4 || $1 == review-sec ) ]]; then echo "orch: 계정 고정($ORCH_ACCOUNT) 프로젝트라 Mythos 한도에 다른 계정으로 옮기지 않는다. 리셋을 기다린다." >&2; return 1
+  elif [[ ( $1 == sec:4 || $1 == review-sec ) && $2 == mythos ]]; then echo "code:4"   # 풀 없음: Mythos 한도면 Fable high로
+  elif [[ ( $1 == sec:4 || $1 == review-sec ) && $2 == fable ]]; then echo "$1!alt"   # 풀 없음: Fable 한도면 Opus xhigh로
+  elif [[ -n $ORCH_ACCOUNT && -n $3 && $3 != "$ORCH_ACCOUNT" ]]; then echo "$1"   # 걸린 계정이 고정 계정이 아니면(고정 전에 띄운 일꾼) 고정 계정으로 다시 띄운다
+  elif [[ $2 == fable ]]; then echo "$1!alt"
+  else echo "orch: $ACCT 계정의 5시간·주간 한도다. 계정 풀이 꺼져 있어 다른 계정으로 옮길 수 없다. 리셋을 기다린다." >&2; return 1; fi; }
+log_acct() { grep " $1 $2 배분=" "$ROOT/.orch/models.log" 2>/dev/null | tail -1 | sed -nE 's/.*계정=([^ ]+).*/\1/p'; }
+# pane에서 claude가 아직 도는지(셸이 아니라 claude가 전면 프로세스인지)
+claude_alive() {
+  hd pane process-info --pane "$1" 2>/dev/null | python3 -c '
+import json, sys
+try: ps = json.load(sys.stdin)["result"]["process_info"]["foreground_processes"]
+except Exception: sys.exit(2)
+sys.exit(0 if any("claude" in (p.get("argv0","") + " " + " ".join(p.get("argv") or [])[:60]) for p in ps) else 1)'; }
+dialog_up() { local s; s=$(hd pane read "$1" 2>/dev/null); [[ $s == *"Esc to cancel"* || $s == *"Enter to confirm"* ]]; }
+# claude를 끈다. 확인창이 떠 있는 동안에는 Enter·숫자를 절대 보내지 않는다(한도 창 기본값은 "Stop and wait",
+# 3번은 사용 크레딧). Esc로 창을 닫고 → 창이 없을 때만 /exit → 그래도 살아 있으면 Ctrl+C 두 번.
+stop_claude() {
+  local p=$1 i
+  claude_alive "$p" || return 0
+  for i in 1 2 3; do dialog_up "$p" || break; hd pane send-keys "$p" esc >/dev/null; sleep 1.5; claude_alive "$p" || return 0; done
+  if ! dialog_up "$p"; then
+    hd pane send-text "$p" "/exit" >/dev/null; sleep 0.3; hd pane send-keys "$p" Enter >/dev/null; sleep 3
+    claude_alive "$p" || return 0
+  fi
+  for i in 1 2; do hd pane send-keys "$p" ctrl+c >/dev/null; sleep 0.7; hd pane send-keys "$p" ctrl+c >/dev/null; sleep 2; claude_alive "$p" || return 0; done
+  echo "orch: $p 의 claude가 꺼지지 않는다. 화면을 확인한다('$HERDR --session $SESSION pane read $p')." >&2; return 1; }
+
+# 이 기기의 사용 가능 메모리(GB, 정수). 메모리가 모자란 기기에 일꾼을 더 띄우지 않는다.
+free_gb() {
+  if [[ $(uname) == Darwin ]]; then
+    vm_stat | awk -v ps="$(pagesize)" '/Pages free/{f=$3}/Pages inactive/{i=$3}/Pages speculative/{s=$3}/Pages purgeable/{p=$4}END{printf "%d", (f+i+s+p)*ps/1073741824}'
+  else awk '/MemAvailable/{printf "%d", $2/1048576}' /proc/meminfo; fi; }
+ORCH_MIN_FREE_GB=${ORCH_MIN_FREE_GB:-3}   # 이보다 적으면 새 일꾼·리뷰어를 띄우지 않는다(0이면 끔)
+# ---- 모든 Claude 일꾼·리뷰어는 이 함수 하나로 띄운다(코드모드·확인창 처리가 갈라지지 않게).
+# launch <pane> <모델> <effort> <코드모드 0/1> <system-prompt> <첫 프롬프트>
+launch() {
+  local pane=$1 args="--model $(model_id "$2") --effort $3" cm=$4 sp=$5 prompt=$6 env scr ready=0 trusted=0 i
+  local fg; fg=$(free_gb 2>/dev/null)
+  if [[ $ORCH_MIN_FREE_GB != 0 && $fg =~ ^[0-9]+$ && $fg -lt $ORCH_MIN_FREE_GB ]]; then
+    echo "orch: 이 기기 사용 가능 메모리 ${fg}GB < ${ORCH_MIN_FREE_GB}GB → 일꾼을 띄우지 않는다. 끝난 일꾼 탭을 닫거나 메모리 여유가 있는 기기에서 띄운다(ORCH_MIN_FREE_GB로 조정)." >&2
+    exit 4
+  fi
+  [[ $cm == 1 ]] && env="export CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1" || env="unset CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"
+  # 앞 claude가 아직 떠 있으면 아래 명령이 그 claude 입력창으로 들어간다 → 띄우지 않는다.
+  claude_alive "$pane" && die "$pane 에 claude가 아직 떠 있다. 'orch.sh exit $pane' 뒤에 다시 띄운다."
+  # clear: 앞 일꾼이 남긴 화면 글자(bypass permissions, 한도 문구)가 준비·한도 판정을 속이지 않게 한다.
+  hd pane run "$pane" "clear; $ACCT_ENV; $env; claude $args --dangerously-skip-permissions --append-system-prompt '$sp'" >/dev/null || die "pane run 실패($pane)"
+  # 확인창 자동 처리: 폴더 신뢰 → "Yes, I trust this folder", 코드모드 → "Yes".
+  # 둘 다 기본값이 No라 Down·Enter. 30초 안에 준비 화면이 안 뜨면 과제를 보내지 않고 실패(Enter가 No를 누르는 사고 방지).
+  for i in $(seq 1 30); do
+    sleep 1
+    scr=$(hd pane read "$pane" 2>/dev/null)
+    if [[ $trusted == 0 && $scr == *"trust this folder"* ]]; then
+      hd pane send-keys "$pane" Down >/dev/null; sleep 0.5; hd pane send-keys "$pane" Enter >/dev/null; trusted=1; sleep 2; continue
+    fi
+    if [[ $scr == *"Enter to confirm"* && $scr == *"Code Mode"* ]]; then
+      hd pane send-keys "$pane" Down >/dev/null; sleep 0.5; hd pane send-keys "$pane" Enter >/dev/null; sleep 3; ready=1; break
+    fi
+    [[ $scr == *"bypass permissions"* || $scr == *"Code Mode (experimental) is on"* ]] && { ready=1; break; }
+  done
+  [[ $ready == 1 ]] || die "30초 안에 claude 준비 화면이 안 떴다. '$HERDR --session $SESSION pane read $pane'로 확인(처음이면 'claude --dangerously-skip-permissions'를 한 번 직접 실행해 경고에 동의해 둔다)"
+  if [[ $cm == 1 ]]; then
+    scr=$(hd pane read "$pane" 2>/dev/null)
+    [[ $scr == *"isn't available"* ]] && echo "orch: 경고 — $pane 코드모드를 쓸 수 없다고 나온다(ORCH_CODE_MODE=0으로 끌 수 있다)." >&2
+  fi
+  hd pane send-text "$pane" "$prompt" >/dev/null; sleep 0.5
+  hd pane send-keys "$pane" Enter >/dev/null
+}
+
+review_prompt() { # <TASK>
+  local t=""; [[ -n $TEST_CMD ]] && t=" and run '$TEST_CMD'"
+  echo "Review task $1: read .orch/tasks/$1.md (brief), .orch/WORKER.md, CLAUDE.md if present, .orch/handoff/$1.md, then inspect 'git diff ${2:-$BASE}...HEAD'$t. Judge only: meets the brief's Interfaces/tests/outputs, $REVIEW_FOCUS. A handoff note over 15 lines is a FIX. Write .orch/review/$1.md, max 10 lines: first line 'VERDICT: PASS' or 'VERDICT: FIX', then findings (file:line, what, why). Commit it with message 'review: $1'. Reply 'REVIEWED $1'. $REVIEW_EXTRA"; }
+logm() { # 과제별 실제 모델 기록(사용자 보고에 쓴다)
+  echo "$(date '+%m-%d %H:%M') $1 $2 배분=$3 → $4 $5 codemode=$6 계정=$ACCT$( [[ $7 == 1 ]] && echo " (${ALT_LABEL:-Fable 대체})")" >> "$ROOT/.orch/models.log"; }
+committed() { git -C "$1" log -1 --format=%s -- "$2" 2>/dev/null | grep -q .; }
+
+case "$1" in
+  version) echo "herdr-orchestrate orch.sh $ORCH_VERSION ($SKILL_DIR)" ;;
+  doctor)
+    bash "$SELF" version
+    echo "config=$ORCH_CONFIG session=$SESSION root=$ROOT wtroot=$WTROOT base=$BASE test='$TEST_CMD' herdr=$HERDR"
+    echo "모델: fable=$MODEL_FABLE opus=$MODEL_OPUS sonnet=$MODEL_SONNET mythos=$([[ $ORCH_MYTHOS == 1 ]] && echo "$MODEL_MYTHOS" || echo '안 씀(sec:4→fable)') · 코드모드=$ORCH_CODE_MODE"
+    echo "지휘 세션 계정: $CALLER_ACCT${CALLER_DIR:+ ($CALLER_DIR)} · 계정 풀: $([[ $ORCH_POOL == 0 ]] && echo '끔(지휘 세션 계정 하나로 돎)' || echo 켬)${ORCH_ACCOUNT:+ (고정: $ORCH_ACCOUNT)}"
+    [[ $ORCH_POOL == 0 ]] || pool show
+    [[ -x $HERDR ]] || echo "문제: herdr 실행 파일을 못 찾음(brew install herdr 또는 https://herdr.dev)"
+    "$HERDR" session list 2>/dev/null | grep -E "^$SESSION +running" >/dev/null && echo "herdr 세션 $SESSION: running" || echo "herdr 세션 $SESSION: 안 떠 있음(env -u CLAUDE_CONFIG_DIR $HERDR --session $SESSION server)"
+    shim="$ROOT/.orch/bin/orch.sh"
+    grep -q "herdr-orchestrate shim" "$shim" 2>/dev/null && echo "shim: 정상" || echo "문제: $shim 이 공용 실행기 shim이 아니다(옛 사본). 'orch.sh init $ROOT $SESSION'으로 바꾼다."
+    true ;;
+  usage)
+    if [[ $ORCH_POOL == 0 ]]; then
+      echo "계정 풀 꺼짐(로그인된 계정이 $ORCH_ACCOUNTS_DIR 에 없음 또는 ORCH_POOL=0). 이 계정 하나로 돈다: $CALLER_ACCT"
+      [[ $2 == refresh ]] || exit 0   # 'usage refresh'면 이 계정 사용량만이라도 읽어 보여 준다
+    fi
+    [[ $2 == refresh ]] && pool refresh --force; pool show ;;
+  init)
+    r=${2:?루트}; s=${3:?herdr 세션명}; r=$(cd "$r" && pwd)
+    mkdir -p "$r/.orch/bin" "$r/.orch/tasks" "$r/.orch/handoff" "$r/.orch/review"
+    if [[ ! -f $r/.orch/config.sh ]]; then
+      sed -e "s|@SESSION@|$s|" -e "s|@ROOT@|$r|" "$SKILL_DIR/templates/config.sh" > "$r/.orch/config.sh"
+      echo "만듦: $r/.orch/config.sh (TEST_CMD·REVIEW_FOCUS를 프로젝트에 맞게 고친다)"
+    fi
+    if [[ -f $r/.orch/bin/orch.sh ]] && ! grep -q "herdr-orchestrate shim" "$r/.orch/bin/orch.sh"; then
+      b="$r/.orch/bin/orch.sh.bak-$(date +%Y%m%d)"; mv "$r/.orch/bin/orch.sh" "$b"; echo "옛 orch.sh 보관: $b (테스트 명령 등 프로젝트 고유 값은 config.sh로 옮긴다)"
+    fi
+    cp "$SKILL_DIR/templates/orch.sh" "$r/.orch/bin/orch.sh"; chmod +x "$r/.orch/bin/orch.sh"
+    [[ -f $r/.orch/WORKER.md ]] || { cp "$SKILL_DIR/templates/WORKER.md" "$r/.orch/WORKER.md"; echo "만듦: $r/.orch/WORKER.md (공용 자원·테스트를 채운다)"; }
+    echo "shim 설치: $r/.orch/bin/orch.sh → $SELF" ;;
+  wt)
+    T=$2; wt="$WTROOT/$T"; mkdir -p "$WTROOT"
+    python3 "$TRUST_PY" "$WTROOT" "$wt" >&2   # 폴더 신뢰 자동 등록(일꾼 확인창 방지)
+    git -C "$ROOT" worktree add -q -b "task/$T" "$wt" "${3:-$BASE}" >&2 && echo "$wt" ;;
+  pane)
+    # 일꾼마다 탭 하나. 칸 나누기(pane split)는 폰·작은 화면에서 못 봐서 쓰지 않는다.
+    ws=$WORKSPACE
+    [[ -n $ws ]] || ws=$(hd workspace list | python3 -c 'import json,sys;w=json.load(sys.stdin)["result"]["workspaces"];print(w[0]["workspace_id"] if w else "")')
+    if [[ -z $ws ]]; then
+      hd workspace create --cwd "$2" --label "$SESSION" --no-focus | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["root_pane"]["pane_id"])'
+    else
+      hd tab create --workspace "$ws" --cwd "$2" --label "${3:-$(basename "$2")}" | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["root_pane"]["pane_id"])'
+    fi ;;
+  worker)
+    name=$3 pane=$4 T=$5
+    [[ -n $T ]] || die "사용법: worker <배분> <name> <pane> <TASK>"
+    r=$(resolve "$2" "$T") || exit 2; set -- $r; spec=$1 m=$2 e=$3 cm=$4 alt=$5
+    choose
+    launch "$pane" "$m" "$e" "$cm" "$WSP" "${ORCH_PROMPT:-Read .orch/WORKER.md, then execute the task in .orch/tasks/$T.md (your task ID is $T). Finish with the handoff note and reply 'DONE $T'.}"
+    logm "$T" "$name" "$spec" "$m" "$e" "$cm" "$alt"
+    echo "started $name on $T: $spec → $m $e codemode=$cm 계정=$ACCT$( [[ $alt == 1 ]] && echo " (${ALT_LABEL:-Fable 대체})")"
+    # 이미 한도가 찬 상태면 첫 응답에서 바로 걸린다 → 25초 지켜보고 걸리면 곧바로 대체.
+    if [[ $m == fable || $m == mythos ]]; then
+      for i in $(seq 1 25); do is_limited "$pane" && { bash "$SELF" fallback "$name" "$pane" "$T" "$spec"; break; }; sleep 1; done
+    fi ;;
+  watch)
+    T=$2 pane=$3 name=$4 mins=${5:-180}; wt="$WTROOT/$T"
+    end=$(( $(date +%s) + mins*60 ))
+    until committed "$wt" ".orch/handoff/$T.md"; do
+      [[ $(date +%s) -gt $end ]] && die "$T: ${mins}분 안에 인계 커밋이 없다"
+      if is_limited "$pane"; then echo "orch: $T 한도($LIMIT_KIND) → 다른 계정·모델로 대체" >&2; bash "$SELF" fallback "$name" "$pane" "$T"; fi
+      sleep 30
+    done
+    echo "handoff $T: $(git -C "$wt" log -1 --format='%h %s' -- ".orch/handoff/$T.md")" ;;
+  limited) is_limited "$2" ;;
+  sweep)
+    # 세션의 모든 탭을 훑어 한도에 걸린 일꾼·리뷰어를 대체한다. 일꾼 상태를 확인할 때마다 돌린다.
+    n=0
+    for p in $(hd pane list 2>/dev/null | python3 -c 'import json,sys;[print(p["pane_id"]) for p in json.load(sys.stdin)["result"]["panes"]]'); do
+      is_limited "$p" || continue
+      cwd=$(hd pane process-info --pane "$p" 2>/dev/null | python3 -c 'import json,sys;ps=json.load(sys.stdin)["result"]["process_info"]["foreground_processes"];print(ps[0].get("cwd","") if ps else "")')
+      T=$(basename "$cwd"); [[ $cwd == "$WTROOT/$T" ]] || { echo "orch: $p 한도 화면인데 worktree가 아니다($cwd). 직접 본다." >&2; continue; }
+      last=$(grep " $T " "$ROOT/.orch/models.log" 2>/dev/null | tail -1); name=$(echo "$last" | awk '{print $4}')
+      if [[ $name == rev-* ]]; then
+        mark_limited "$p" "$(log_acct "$T" "$name")" "$LIMIT_KIND"; stop_claude "$p" && ns=$(next_spec review "$LIMIT_KIND") && bash "$SELF" review-claude "$T" "$p" "$cwd" "$ns"
+      else
+        bash "$SELF" fallback "${name:-w-$(lower "$T")}" "$p" "$T"
+      fi
+      n=$((n+1))
+    done
+    echo "sweep: 한도 대체 ${n}건" ;;
+  fallback)
+    name=$2 pane=$3 T=$4 spec=$5
+    # 배분을 안 주면 이 과제를 마지막으로 띄운 배분을 기록에서 찾는다.
+    [[ -n $spec ]] || spec=$(grep " $T $name 배분=" "$ROOT/.orch/models.log" 2>/dev/null | tail -1 | sed -E 's/.*배분=([^ ]+).*/\1/')
+    spec=${spec:-code:4}; spec=${spec%!alt}
+    is_limited "$pane"; kind=${LIMIT_KIND:-fable}
+    lacct=$(log_acct "$T" "$name")
+    mark_limited "$pane" "$lacct" "$kind"
+    stop_claude "$pane" || exit 1
+    ns=$(next_spec "$spec" "$kind" "$lacct") || exit 1
+    ORCH_PROMPT="Read .orch/WORKER.md, then continue task $T in .orch/tasks/$T.md (your task ID is $T). The previous worker on this task stopped at a usage limit: check git log and git status in this worktree first, keep its committed and uncommitted work if it is sound, and finish the task. Finish with the handoff note and reply 'DONE $T'." \
+      bash "$SELF" worker "$ns" "$name" "$pane" "$T" ;;
+  review-claude)
+    T=$2 pane=$3 wt=$4 spec=${5:-review} base=${6:-$BASE}
+    r=$(resolve "$spec" "$T") || exit 2; set -- $r; m=$2 e=$3 alt=$5
+    choose
+    mkdir -p "$wt/.orch/review"
+    rbase=$(git -C "$wt" rev-parse HEAD 2>/dev/null)   # 이 리뷰 뒤의 커밋만 센다(2라운드에 옛 리뷰 커밋을 보고 바로 끝나지 않게)
+    launch "$pane" "$m" "$e" "$([[ $ORCH_CODE_MODE == 1 ]] && echo 1 || echo 0)" "$RSP" "$(review_prompt "$T" "$base")"   # 리뷰어도 코드모드(테스트 실행·코드 확인)
+    logm "$T" "rev-$(lower "$T")" "$spec" "$m" "$e" 1 "$alt"
+    echo "review started on $T: $spec → $m $e 계정=$ACCT base $base"
+    [[ $REVIEW_WAIT == 1 ]] || exit 0
+    end=$(( $(date +%s) + REVIEW_MIN*60 ))
+    until git -C "$wt" log -1 --format=%s "$rbase..HEAD" -- ".orch/review/$T.md" 2>/dev/null | grep -q "^review: $T"; do
+      if is_limited "$pane"; then   # 리뷰 중 한도 → 다른 계정(없으면 Opus xhigh)으로 다시 리뷰
+        mark_limited "$pane" "$ACCT" "$LIMIT_KIND"; stop_claude "$pane" || exit 1
+        ns=$(next_spec review "$LIMIT_KIND") || exit 1
+        exec bash "$SELF" review-claude "$T" "$pane" "$wt" "$ns" "$base"
+      fi
+      [[ $(date +%s) -gt $end ]] && die "$T 리뷰가 ${REVIEW_MIN}분 안에 커밋되지 않았다"
+      sleep 15
+    done
+    cat "$wt/.orch/review/$T.md"
+    bash "$SELF" exit "$pane" ;;
+  handoff)
+    T=$2; wt="$WTROOT/$T"
+    # pane·name을 주면 확인할 때 한도도 본다(걸렸으면 바로 대체).
+    [[ -n $3 ]] && is_limited "$3" && { echo "orch: $T 한도($LIMIT_KIND) → 다른 계정·모델로 대체" >&2; bash "$SELF" fallback "${4:-w-$(lower "$T")}" "$3" "$T"; }
+    [[ -n $(git -C "$wt" log --oneline -1 -- ".orch/handoff/$T.md" ".orch/review/$T.md" 2>/dev/null) ]] || exit 1
+    cat "$wt/.orch/handoff/$T.md" "$wt/.orch/review/$T.md" 2>/dev/null; true ;;
+  models) [[ -n $2 ]] && grep " $2 " "$ROOT/.orch/models.log" || cat "$ROOT/.orch/models.log" 2>/dev/null ;;
+  which) T=$3; r=$(resolve "$2" "$T") || exit 2; set -- $r; spec=$1 m=$2 e=$3 cm=$4 alt=$5; choose
+    echo "배분=$spec → $(model_id "$m") --effort $e codemode=$cm 계정=$ACCT$( [[ $alt == 1 ]] && echo " (${ALT_LABEL:-Fable 대체})")" ;;
+  review)
+    T=$2 pane=$3 wt=$4; name="rev-$(lower "$T")"
+    mkdir -p "$wt/.orch/review"
+    hd agent start "$name" --kind codex --pane "$pane" --timeout 60000 -- -m "$CODEX_MODEL" -c model_reasoning_effort=high -c check_for_update_on_startup=false -s workspace-write -a never -c "projects.\"$wt\".trust_level=\"trusted\"" >/dev/null || exit 1
+    hd agent prompt "$name" "You are an unattended reviewer. Do not modify code; only write your review file. $(review_prompt "$T")" --wait --timeout 1500000 >/dev/null
+    cat "$wt/.orch/review/$T.md"
+    bash "$SELF" exit "$pane" ;;
+  wait)
+    hd agent wait "$2" --timeout "${3:-1800000}" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get("result",{}).get("agent",{}).get("agent_status",d))' ;;
+  exit) stop_claude "$2" ;;
+  merge)
+    # worktree 삭제가 막히면(도커가 만든 root 파일 등) config.sh의 wt_force_rm <경로>로 지우고 prune한다.
+    T=$2; git -C "$ROOT" merge --no-ff -q "task/$T" -m "merge task/$T" || exit 1
+    git -C "$ROOT" worktree remove "$WTROOT/$T" 2>/dev/null || {
+      if declare -f wt_force_rm >/dev/null; then wt_force_rm "$WTROOT/$T"; else rm -rf "$WTROOT/$T"; fi
+      git -C "$ROOT" worktree prune; }
+    git -C "$ROOT" branch -d "task/$T" && echo "merged $T" ;;
+  *) sed -n '2,42p' "$SELF" ;;
+esac
