@@ -23,6 +23,8 @@
 #   orch.sh which <배분>                           # 배분이 어떤 모델·effort·코드모드로 풀리는지만 출력
 #   orch.sh exit <pane>                            # pane의 claude 종료(확인창 Esc → /exit → Ctrl+C 두 번, 꺼졌는지 확인)
 #   orch.sh merge <TASK>                           # $BASE에 --no-ff 병합 + worktree·브랜치 정리
+#   orch.sh board [status|init|build|off]          # 과제 현황판(선택): init = 켜고 만들고 주기 갱신 등록, off = 끄고 다시 안 물음
+#   orch.sh stage <TASK> <단계> [누가]             # 현황판에 단계 적기(개발 중·수정 중·테스터 확인·검증자 검토·대기 — …·합침)
 #
 # 배분 = <카테고리>:<난이도>[+code]  (괄호는 상대 비용, Sonnet 5.5 Max=100. Max effort는 쓰지 않는다)
 #   난이도 1 단순(틀대로, 틀리면 바로 보임)  2 보통(할 일은 분명한데 손이 많이 감)
@@ -41,7 +43,7 @@
 #   한도에 걸리면 그 계정을 "resets …" 시각까지 풀에서 빼고 다른 계정으로 이어서 띄운다. Fable 여유가 있는 계정이
 #   하나도 없을 때만 Opus xhigh로 대체한다. ORCH_POOL=0이면 풀 없이 지휘 세션 계정, ORCH_ACCOUNT=<계정>이면 고정.
 #   옛 이름: fable=code:4, opus-high=code:2, opus=code:1, sonnet=research:1, opusmax=code:4의 Fable 대체(Opus xhigh)
-ORCH_VERSION=1.3.0
+ORCH_VERSION=1.4.0
 SELF="${BASH_SOURCE[0]}"
 SKILL_DIR=$(cd "$(dirname "$SELF")/.." && pwd)
 TRUST_PY="$SKILL_DIR/templates/trust_dir.py"
@@ -379,6 +381,66 @@ review_prompt() { # <TASK>
 logm() { # 과제별 실제 모델 기록(사용자 보고에 쓴다)
   echo "$(date '+%m-%d %H:%M') $1 $2 배분=$3 → $4 $5 codemode=$6 계정=$ACCT$( [[ $7 == 1 ]] && echo " (${ALT_LABEL:-Fable 대체})")" >> "$ROOT/.orch/models.log"; }
 committed() { git -C "$1" log -1 --format=%s -- "$2" 2>/dev/null | grep -q .; }
+# 설정 파일에 KEY=VALUE 줄을 쓴다(같은 키가 있으면 그 줄을 바꾼다). set_kv <파일> K=V [K=V…]
+set_kv() { local f=$1; shift; mkdir -p "$(dirname "$f")"; touch "$f"
+  "$PY" - "$f" "$@" <<'PYEOF'
+import re, sys
+f, pairs = sys.argv[1], [a.split("=", 1) for a in sys.argv[2:]]
+lines = open(f, encoding="utf-8").read().splitlines()
+for k, v in pairs:
+    pat = re.compile(r"^\s*(export\s+)?" + re.escape(k) + r"=")
+    for i, l in enumerate(lines):
+        if pat.match(l):
+            lines[i] = "%s=%s   # orch.sh로 설정" % (k, v); break
+    else:
+        lines.append("%s=%s   # orch.sh로 설정" % (k, v))
+open(f, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+PYEOF
+}
+# ---- 과제 현황판(선택): 프로젝트 설정 BOARD=on이면 일꾼·리뷰·병합 때 단계를 스스로 적고 판을 다시 만든다.
+#   BOARD(on|off|비움=아직 안 물음) · BOARD_OUT(기본 $ROOT/.orch/board) · BOARD_NAME(기본 $SESSION)
+#   BOARD_LINK_DIR(웹 서버가 내보내는 폴더 — 있으면 그 안에 BOARD_NAME 링크) · BOARD_URL(그 서버 주소) · BOARD_INTERVAL(초, 기본 120)
+BOARD_OUT=${BOARD_OUT:-${ROOT:+$ROOT/.orch/board}}; BOARD_NAME=${BOARD_NAME:-$SESSION}; BOARD_INTERVAL=${BOARD_INTERVAL:-120}
+board_on() { [[ $BOARD == on || $BOARD == 1 ]]; }
+board_build() { ROOT=$ROOT WTROOT=$WTROOT BASE=$BASE SESSION=$SESSION BOARD_OUT=$BOARD_OUT BOARD_TITLE=${BOARD_TITLE:-} \
+  BOARD_INTERVAL=$BOARD_INTERVAL ORCH_POOL=$ORCH_POOL POOL_PY=$POOL_PY "$PY" "$SKILL_DIR/bin/taskboard.py"; }
+# 일꾼·리뷰·병합에서 부른다. 판이 꺼져 있으면 아무것도 안 하고, 켜져 있으면 뒤에서 조용히(부른 쪽 출력·시간을 건드리지 않게).
+board_auto() { board_on || return 0; ( exec bash "$SELF" stage "$@" ) >/dev/null 2>&1 </dev/null & }
+board_label() { echo "herdr-orchestrate.board.$(echo "$BOARD_NAME" | tr -c 'A-Za-z0-9._\n-' '_')"; }
+board_url() { if [[ -n $BOARD_URL && -n $BOARD_LINK_DIR && -d $BOARD_LINK_DIR ]]; then echo "${BOARD_URL%/}/$BOARD_NAME/"
+  else echo "file://$(winpath "$BOARD_OUT")/index.html"; fi; }
+board_schedule() {   # 주기 갱신 등록(on) / 해제(off). 맥 launchd, 리눅스 crontab. 윈도우는 단계가 바뀔 때만 다시 만든다.
+  local label; label=$(board_label)
+  if [[ $(uname -s) == Darwin ]]; then
+    local plist="$HOME/Library/LaunchAgents/$label.plist" dom="gui/$(id -u)"
+    launchctl bootout "$dom/$label" 2>/dev/null
+    if [[ $1 == off ]]; then rm -f "$plist"; echo "주기 갱신 해제: $label"; return 0; fi
+    mkdir -p "$HOME/Library/LaunchAgents"
+    cat > "$plist" <<PLEOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>$label</string>
+<key>ProgramArguments</key><array><string>/bin/bash</string><string>$ROOT/.orch/bin/orch.sh</string><string>board</string><string>build</string></array>
+<key>StartInterval</key><integer>$BOARD_INTERVAL</integer>
+<key>RunAtLoad</key><true/>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+<key>StandardOutPath</key><string>${TMPDIR:-/tmp}/$label.log</string>
+<key>StandardErrorPath</key><string>${TMPDIR:-/tmp}/$label.log</string>
+</dict></plist>
+PLEOF
+    # SSH 세션에서도 되게 load 대신 bootstrap
+    launchctl bootstrap "$dom" "$plist" 2>/dev/null && echo "주기 갱신: launchd $label (${BOARD_INTERVAL}초마다)" || echo "주기 갱신 등록 실패(launchd) — 단계가 바뀔 때만 다시 만든다" >&2
+  elif [[ $IS_WIN == 1 ]]; then
+    [[ $1 == off ]] || echo "윈도우: 주기 갱신은 걸지 않는다 — 일꾼·리뷰·병합·stage 때마다 다시 만든다"
+  elif command -v crontab >/dev/null 2>&1; then
+    local mark="# $label" cur; cur=$(crontab -l 2>/dev/null | grep -vF "$mark")
+    if [[ $1 == off ]]; then printf '%s\n' "$cur" | grep . | crontab - 2>/dev/null || crontab -r 2>/dev/null; echo "주기 갱신 해제: crontab"; return 0; fi
+    local mins=$(( (BOARD_INTERVAL + 59) / 60 )); [[ $mins -lt 1 ]] && mins=1
+    { printf '%s\n' "$cur" | grep .; echo "*/$mins * * * * /bin/bash '$ROOT/.orch/bin/orch.sh' board build >/dev/null 2>&1 $mark"; } | crontab - \
+      && echo "주기 갱신: crontab ${mins}분마다" || echo "주기 갱신 등록 실패(crontab)" >&2
+  else [[ $1 == off ]] || echo "주기 갱신 도구가 없다(crontab) — 단계가 바뀔 때만 다시 만든다"; fi
+}
 
 case "$1" in
   version) echo "herdr-orchestrate orch.sh $ORCH_VERSION ($SKILL_DIR)" ;;
@@ -392,6 +454,7 @@ case "$1" in
     [[ $ORCH_POOL == 0 ]] || pool show
     [[ -x $HERDR ]] || echo "문제: herdr 실행 파일을 못 찾음(brew install herdr 또는 https://herdr.dev)"
     "$HERDR" session list 2>/dev/null | tr -d '\r' | grep -E "^$SESSION +running" >/dev/null && echo "herdr 세션 $SESSION: running" || echo "herdr 세션 $SESSION: 안 떠 있음('orch.sh server'로 띄운다)"
+    bash "$SELF" board status
     shim="$ROOT/.orch/bin/orch.sh"
     grep -q "herdr-orchestrate shim" "$shim" 2>/dev/null && echo "shim: 정상" || echo "문제: $shim 이 공용 실행기 shim이 아니다(옛 사본). 'orch.sh init $ROOT $SESSION'으로 바꾼다."
     true ;;
@@ -452,6 +515,7 @@ case "$1" in
     choose
     launch "$pane" "$m" "$e" "$cm" "$WSP" "${ORCH_PROMPT:-Read .orch/WORKER.md, then execute the task in .orch/tasks/$T.md (your task ID is $T). Finish with the handoff note and reply 'DONE $T'.}"
     logm "$T" "$name" "$spec" "$m" "$e" "$cm" "$alt"
+    [[ $(cut -f2 "$ROOT/.orch/status/$T.txt" 2>/dev/null) == 수정* ]] || board_auto "$T" "개발 중" "$m $e · $ACCT"
     echo "started $name on $T: $spec → $m $e codemode=$cm 계정=$ACCT$( [[ $alt == 1 ]] && echo " (${ALT_LABEL:-Fable 대체})")"
     # 이미 한도가 찬 상태면 첫 응답에서 바로 걸린다 → 25초 지켜보고 걸리면 곧바로 대체.
     if [[ $m == fable || $m == mythos ]]; then
@@ -505,6 +569,7 @@ case "$1" in
     rbase=$(git -C "$wt" rev-parse HEAD 2>/dev/null)   # 이 리뷰 뒤의 커밋만 센다(2라운드에 옛 리뷰 커밋을 보고 바로 끝나지 않게)
     launch "$pane" "$m" "$e" "$([[ $ORCH_CODE_MODE == 1 ]] && echo 1 || echo 0)" "$RSP" "$(review_prompt "$T" "$base")"   # 리뷰어도 코드모드(테스트 실행·코드 확인)
     logm "$T" "rev-$(lower "$T")" "$spec" "$m" "$e" 1 "$alt"
+    board_auto "$T" "검증자 검토" "$m $e · $ACCT"
     echo "review started on $T: $spec → $m $e 계정=$ACCT base $base"
     [[ $REVIEW_WAIT == 1 ]] || exit 0
     end=$(( $(date +%s) + REVIEW_MIN*60 ))
@@ -548,19 +613,7 @@ case "$1" in
         *) die "값은 on, off, 또는 난이도 1~4(그 난이도 이상만 켬)" ;;
       esac
       mkdir -p "$(dirname "$file")"; touch "$file"
-      "$PY" - "$file" $kv <<'EOF'
-import re, sys
-f, pairs = sys.argv[1], [a.split("=", 1) for a in sys.argv[2:]]
-lines = open(f, encoding="utf-8").read().splitlines()
-for k, v in pairs:
-    pat = re.compile(r"^\s*(export\s+)?" + re.escape(k) + r"=")
-    for i, l in enumerate(lines):
-        if pat.match(l):
-            lines[i] = "%s=%s   # orch.sh config로 설정" % (k, v); break
-    else:
-        lines.append("%s=%s   # orch.sh config로 설정" % (k, v))
-open(f, "w", encoding="utf-8").write("\n".join(lines) + "\n")
-EOF
+      set_kv "$file" $kv
       echo "저장: $kv → $file"
     fi
     # 새로 읽어 실제로 적용되는 값을 보여 준다(프로젝트 설정이 사용자 설정을 덮을 수 있다)
@@ -569,6 +622,45 @@ EOF
     echo "리뷰어:     $([[ $ORCH_REVIEW == 0 ]] && echo 끔 || echo "켬 — 난이도 $ORCH_REVIEW_MIN 이상 과제")"
     echo "verify-law: $([[ $ORCH_VERIFY_LAW == 0 ]] && echo 끔 || echo "켬 — 코딩 과제($ORCH_VERIFY_LAW_CATS) 난이도 $ORCH_VERIFY_LAW_MIN 이상")"
     echo "(설정 파일: 사용자 $USER_CONFIG$([[ -f $ORCH_CONFIG ]] && echo ", 프로젝트 $ORCH_CONFIG(우선)"))" ;;
+  board)
+    # 과제 현황판: board [status] | init | build | off
+    case "${2:-status}" in
+      status)
+        if board_on; then echo "현황판: 켬 · $(board_url)"
+        elif [[ $BOARD == off || $BOARD == 0 ]]; then echo "현황판: 끔(사용자가 원하지 않음 — 다시 묻지 않는다)"
+        elif [[ -f $ROOT/.orch/bin/task_dashboard.py ]]; then echo "현황판: 이 프로젝트 전용 판이 따로 있다(.orch/bin/task_dashboard.py) — 묻지 않는다"
+        else echo "현황판: 아직 안 정함 → 사용자에게 '과제 현황판도 같이 만들까?' 묻고 'board init' 또는 'board off'"; fi ;;
+      init)
+        set_kv "$ORCH_CONFIG" BOARD=on; BOARD=on
+        mkdir -p "$BOARD_OUT" "$ROOT/.orch/status"; [[ -f $ROOT/.orch/status/.gitignore ]] || echo '*' > "$ROOT/.orch/status/.gitignore"
+        board_build || die "현황판 만들기 실패"
+        if [[ -n $BOARD_LINK_DIR ]]; then
+          if [[ -d $BOARD_LINK_DIR ]]; then ln -sfn "$BOARD_OUT" "$BOARD_LINK_DIR/$BOARD_NAME" && echo "링크: $BOARD_LINK_DIR/$BOARD_NAME → $BOARD_OUT"
+          else echo "BOARD_LINK_DIR($BOARD_LINK_DIR)이 이 기기에 없다 — 파일로만 본다"; fi
+        fi
+        board_schedule on
+        echo "보는 곳: $(board_url)" ;;
+      build) board_build ;;
+      off)
+        set_kv "$ORCH_CONFIG" BOARD=off
+        board_schedule off
+        [[ -n $BOARD_LINK_DIR && -L $BOARD_LINK_DIR/$BOARD_NAME ]] && rm -f "$BOARD_LINK_DIR/$BOARD_NAME" && echo "링크 지움: $BOARD_LINK_DIR/$BOARD_NAME"
+        echo "현황판 끔(BOARD=off → $ORCH_CONFIG). 만든 파일은 $BOARD_OUT 에 그대로 둔다." ;;
+      *) die "사용법: orch.sh board [status|init|build|off]" ;;
+    esac ;;
+  stage)
+    # 과제 단계를 현황판에 적는다: stage <TASK> <단계> [누가]. 합침이면 적은 단계를 지운다(합친 기록은 git에서 읽는다).
+    T=$2 ST=$3 WHO=${4:-}
+    [[ -n $T && -n $ST ]] || die "사용법: orch.sh stage <TASK> <단계> [누가]"
+    case "$ST" in
+      개발*|수정*|테스터*|검증*|검토*|대기*|합침*) ;;
+      landed|merged) ST=합침 ;;
+      *) die "단계는 '개발 중 · 수정 중 · 테스터 확인 · 검증자 검토 · 대기 — <까닭> · 합침' 중 하나로 시작한다(받은 값: $ST)" ;;
+    esac
+    D="$ROOT/.orch/status"; mkdir -p "$D"; [[ -f $D/.gitignore ]] || echo '*' > "$D/.gitignore"
+    if [[ $ST == 합침* ]]; then rm -f "$D/$T.txt"; else printf '%s\t%s\t%s\n' "$(date '+%m-%d %H:%M')" "$ST" "$WHO" > "$D/$T.txt"; fi
+    [[ -f $BOARD_OUT/index.html ]] || board_on && board_build >/dev/null 2>&1
+    echo "stage $T: $ST" ;;
   models) [[ -n $2 ]] && grep " $2 " "$ROOT/.orch/models.log" || cat "$ROOT/.orch/models.log" 2>/dev/null ;;
   which) T=$3; r=$(resolve "$2" "$T") || exit 2; set -- $r; spec=$1 m=$2 e=$3 cm=$4 alt=$5; choose
     echo "배분=$spec → $(model_id "$m") --effort $e codemode=$cm 계정=$ACCT$( [[ $alt == 1 ]] && echo " (${ALT_LABEL:-Fable 대체})")" ;;
@@ -577,6 +669,7 @@ EOF
     review_on "$T" || { echo "VERDICT: SKIPPED ($POLICY_WHY) — 리뷰어를 띄우지 않았다."; exit 0; }
     mkdir -p "$wt/.orch/review"
     hd agent start "$name" --kind codex --pane "$pane" --timeout 60000 -- -m "$CODEX_MODEL" -c model_reasoning_effort=high -c check_for_update_on_startup=false -s workspace-write -a never -c "projects.\"$wt\".trust_level=\"trusted\"" >/dev/null || exit 1
+    board_auto "$T" "검증자 검토" "codex $CODEX_MODEL"
     hd agent prompt "$name" "You are an unattended reviewer. Do not modify code; only write your review file. $(review_prompt "$T")" --wait --timeout 1500000 >/dev/null
     cat "$wt/.orch/review/$T.md"
     bash "$SELF" exit "$pane" ;;
@@ -590,6 +683,6 @@ EOF
       if declare -f wt_force_rm >/dev/null; then wt_force_rm "$WTROOT/$T"; else rm -rf "$WTROOT/$T" 2>/dev/null; fi
       git -C "$ROOT" worktree prune
       [[ -d $WTROOT/$T ]] && echo "orch: $WTROOT/$T 폴더가 남았다. 그 폴더를 연 탭(셸)이 있으면 지워지지 않는다(특히 윈도우). 탭을 닫고 지운다: rm -rf '$WTROOT/$T'" >&2; }
-    git -C "$ROOT" branch -d "task/$T" && echo "merged $T" ;;
-  *) sed -n '2,43p' "$SELF" ;;
+    git -C "$ROOT" branch -d "task/$T" && { board_auto "$T" 합침; echo "merged $T"; } ;;
+  *) sed -n '2,45p' "$SELF" ;;
 esac

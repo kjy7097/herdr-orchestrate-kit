@@ -4,6 +4,7 @@ Claude Code 세션 하나가 **지휘자**가 되어, [Herdr](https://herdr.dev)
 
 - **herdr-orchestrate**: 지휘자 운영법(SKILL.md)과 공용 실행기 `orch.sh`. 과제마다 `카테고리:난이도`(예: `code:4`)를 적으면 모델·effort를 골라 일꾼을 띄우고, git worktree로 과제를 나누고, 인계 → 리뷰 → 병합까지 진행한다. 사용 한도에 걸린 일꾼은 자동으로 다른 계정·모델로 이어서 띄운다.
 - **verify-law**: 검증이 중요한 과제(코딩 난이도 3·4 등)에서 검증자·비판자·테스터를 개발자와 따로 띄워 파일로만 주고받게 하는 리뷰 절차. 통과한 검증안은 "법(laws/)"으로 쌓여 다음 과제에 다시 쓴다. herdr-orchestrate가 필요할 때 부른다.
+- **과제 현황판(선택)**: 프로젝트를 시작할 때 물어보고, 좋다고 하면 진행 현황을 폰에서도 보이는 웹 페이지 한 장으로 만든다. 일꾼·리뷰·병합 때마다 저절로 갱신된다.
 
 ## 소개 영상
 
@@ -223,6 +224,38 @@ verify-law는 **코딩 과제(`code`, `sec`)에만** 걸린다. 문서·PPT·조
 
 대화로 "리뷰 꺼", "이 프로젝트는 검증 생략해"라고 해도 지휘자가 같은 명령으로 바꾼다. 터미널에서는 `~/.claude/skills/herdr-orchestrate/bin/orch.sh config review off`. 과제별로 어떻게 적용되는지는 `orch.sh policy T1`, 꺼 둔 상태에서 한 과제만 리뷰하려면 `ORCH_REVIEW_FORCE=1 orch.sh review-claude …`.
 
+## 과제 현황판
+
+지휘를 시작하면 지휘자가 먼저 묻는다: **"과제 현황판도 같이 만들까?"**
+- 좋다고 하면 `orch.sh board init`으로 판을 만든다. 싫다고 하면 `orch.sh board off`를 적어 그 프로젝트에서는 다시 묻지 않는다.
+- 판은 폰에서도 읽히는 정적 HTML 한 장(`.orch/board/index.html`)이다.
+- 판에 보이는 것:
+  - 완료·진행·대기 수와 진척 막대
+  - 칸반(대기 → 개발·수정 → 테스트·검토 → 합침)
+  - 진행 중 과제의 단계·배분·모델·계정
+  - 최근 합친 과제, `.orch/BACKLOG.md` 대기열
+  - 계정 풀을 쓰면 계정 사용량
+- 단계는 색만이 아니라 모양(● ◆ ■ ○ ✓)과 글로 구분한다.
+
+**저절로 갱신된다.**
+- 일꾼을 띄우면 "개발 중", 리뷰어를 띄우면 "검증자 검토", 병합하면 "합침"으로 적고 판을 다시 만든다.
+- 그 밖의 단계(수정 중, 테스터 확인, 대기 — 까닭)는 지휘자가 `orch.sh stage T1 "수정 중"`으로 적는다.
+- 맥은 launchd, 리눅스는 crontab으로 2분마다 다시 만들고, 페이지도 2분마다 새로 고친다. 윈도우에서는 단계가 바뀔 때만 다시 만든다.
+
+```bash
+.orch/bin/orch.sh board            # 지금 상태(켬 / 끔 / 아직 안 정함)
+.orch/bin/orch.sh board init       # 켜고 만들고 주기 갱신 등록, 보는 주소 출력
+.orch/bin/orch.sh board off        # 끄고 주기 갱신 해제(다시 안 물음)
+.orch/bin/orch.sh stage T1 "테스터 확인" "opus xhigh"
+```
+
+**웹으로 보기(선택).**
+- 이미 돌고 있는 웹 서버가 있으면 `~/.config/herdr-orchestrate/config.sh`에 두 값을 적는다.
+  - `BOARD_LINK_DIR=<그 서버가 내보내는 폴더>`
+  - `BOARD_URL=<서버 주소>`
+- 그러면 `board init`이 그 폴더 안에 `<세션명>` 링크를 걸고, 판 주소를 `<BOARD_URL>/<세션명>/`으로 알려 준다.
+- 서버가 없으면 판 파일을 브라우저로 바로 열면 된다. 잠깐 띄워 보려면 `python3 -m http.server -d .orch/board 8080`.
+
 ## 선택 기능: 계정 풀
 
 계정이 하나면 아무것도 안 해도 된다. 일꾼은 기본 `~/.claude` 계정으로 뜬다. 한도에 걸리면 Fable 과제는 Opus xhigh로 이어서 하고, 5시간·주간 전체 한도는 리셋을 기다린다.
@@ -245,7 +278,7 @@ CLAUDE_CONFIG_DIR=~/.claude-accounts/team2 claude    # 안에서 /login
 ## 제거
 
 ```bash
-./uninstall.sh            # 스킬 두 개와 /herdr-config를 ~/.claude/skill-backups/로 옮김
+./uninstall.sh            # 스킬 두 개와 /herdr-config를 ~/.claude/skill-backups/로 옮기고, 현황판 주기 갱신을 해제
 ./uninstall.sh --purge    # + 사용자 설정(~/.config/herdr-orchestrate)과 계정 풀 상태(~/.claude/orch-state)
 ```
 
@@ -262,6 +295,7 @@ skills/herdr-orchestrate/
   SKILL.md                    지휘자 운영법
   config.sh                   모델 ID·배분표·선택 기능 기본값
   bin/orch.sh                 공용 실행기
+  bin/taskboard.py            과제 현황판 생성기(선택)
   bin/pool.py                 계정 풀(선택)
   bin/usage_api.py            계정별 사용량 읽기(API)
   bin/usage_probe.py          계정별 사용량 읽기(/usage 화면, API가 안 될 때)

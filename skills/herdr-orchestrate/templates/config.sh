@@ -15,3 +15,5 @@ REVIEW_FOCUS="correctness bugs (especially errors that would silently produce wr
 # ORCH_ACCOUNT=<계정>              # 계정 풀을 쓸 때 이 프로젝트를 한 계정에 고정(한도에 걸리면 리셋을 기다림)
 # ALLOC_code_4="opus xhigh"        # 이 프로젝트만 배분표 칸 바꾸기
 # wt_force_rm() { rm -rf "$1"; }   # merge 때 worktree가 안 지워지면 쓸 함수(예: 도커로 root 파일 지우기)
+# BOARD=                           # 과제 현황판: on/off(비우면 지휘자가 처음에 묻는다). 'orch.sh board init|off'가 적는다
+# BOARD_TITLE="내 프로젝트"         # 현황판 제목(기본 폴더 이름)

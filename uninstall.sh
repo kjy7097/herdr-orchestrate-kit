@@ -35,6 +35,18 @@ done
 c="${CLAUDE_COMMANDS_DIR:-$HOME/.claude/commands}/herdr-config.md"
 if [[ -f $c ]]; then mkdir -p "$BACKUP_DIR"; mv "$c" "$BACKUP_DIR/herdr-config.md.removed-$stamp"; echo "제거: $c"; fi
 
+# 과제 현황판 주기 갱신(스킬이 없으면 실패만 되풀이한다): 맥 launchd, 리눅스 crontab. 만든 판 파일은 프로젝트에 남는다.
+for pl in "$HOME"/Library/LaunchAgents/herdr-orchestrate.board.*.plist; do
+  [[ -f $pl ]] || continue
+  launchctl bootout "gui/$(id -u)/$(basename "$pl" .plist)" 2>/dev/null || true
+  rm -f "$pl"; echo "현황판 주기 갱신 해제: $(basename "$pl" .plist)"
+done
+if command -v crontab >/dev/null 2>&1 && crontab -l 2>/dev/null | grep -q '# herdr-orchestrate.board.'; then
+  rest=$(crontab -l 2>/dev/null | grep -v '# herdr-orchestrate.board.' || true)
+  if [[ -n $rest ]]; then printf '%s\n' "$rest" | crontab -; else crontab -r 2>/dev/null || true; fi
+  echo "현황판 주기 갱신 해제: crontab"
+fi
+
 if [[ $PURGE == 1 ]]; then
   prev="$HOME/.claude/orch-state/statusline-prev.json"
   if [[ -f $prev ]]; then

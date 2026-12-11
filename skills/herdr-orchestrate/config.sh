@@ -44,6 +44,13 @@ ORCH_VERIFY_LAW_MIN=${ORCH_VERIFY_LAW_MIN:-3}    # 이 난이도 이상 과제�
 ORCH_VERIFY_LAW_CATS=${ORCH_VERIFY_LAW_CATS:-code sec}   # verify-law를 거는 카테고리(코딩 과제만: code, sec)
 # 한 번만 설정을 무시하고 리뷰하려면: ORCH_REVIEW_FORCE=1 orch.sh review-claude …
 
+# ---- 과제 현황판(선택) ---------------------------------------------------
+# 프로젝트마다 지휘를 시작할 때 "현황판 같이 만들까?"를 묻고, 답은 그 프로젝트 .orch/config.sh에 BOARD=on/off로 남는다.
+# 판은 $ROOT/.orch/board/index.html. 웹으로 보려면 아래 두 값을 ~/.config/herdr-orchestrate/config.sh에 적는다:
+# BOARD_LINK_DIR=""                # 웹 서버가 내보내는 폴더 — 'board init'이 그 안에 <세션명> 링크를 건다
+# BOARD_URL=""                     # 그 서버 주소(예: https://내-서버:8080) — 판 주소는 $BOARD_URL/<세션명>/
+BOARD_INTERVAL=${BOARD_INTERVAL:-120}   # 주기 갱신·페이지 새로 고침 간격(초). 맥 launchd, 리눅스 crontab
+
 # ---- 그 밖 ---------------------------------------------------------------
 ORCH_CODE_MODE=${ORCH_CODE_MODE:-1}        # 1: 코드를 고치는 일꾼에 CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 (안 되는 환경이면 0)
 ORCH_MIN_FREE_GB=${ORCH_MIN_FREE_GB:-3}    # 이 기기 사용 가능 메모리가 이보다 적으면 새 일꾼을 띄우지 않는다(0이면 끔)
