@@ -10,9 +10,9 @@ Claude Code 세션 하나가 **지휘자**가 되어, [Herdr](https://herdr.dev)
 
 ## 소개 영상
 
-[![herdr-orchestrate-kit 소개 영상 (86초) — 눌러서 보기](docs/video/poster.jpg)](docs/video/herdr-orchestrate-kit.mp4)
+https://github.com/user-attachments/assets/bab0ec97-1352-444c-9137-93e239617f89
 
-▶ [영상 보기 (86초, mp4)](docs/video/herdr-orchestrate-kit.mp4) — 실제 herdr 일꾼 3개가 동시에 일하는 화면, 다른 PC에서 `herdr --remote`로 들여다보는 화면, 리뷰어와 verify-law(검증자·비판자·개발자·테스터) 구조, `/herdr-config`로 켜고 끄기, 병합까지.
+86초. 실제 herdr 일꾼 3개가 동시에 일하는 화면, 다른 PC에서 `herdr --remote`로 들여다보는 화면, 리뷰어와 verify-law(검증자·비판자·개발자·테스터) 구조, `/herdr-config`로 켜고 끄기, 병합까지. ([mp4 내려받기](docs/video/herdr-orchestrate-kit.mp4))
 
 | 0:00 실제 일꾼 화면 | 0:56 verify-law 구조 |
 |---|---|

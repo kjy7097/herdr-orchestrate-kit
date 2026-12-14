@@ -12,9 +12,9 @@ A pair of Claude Code skills that turn one Claude Code session into a **conducto
 
 ## Intro video
 
-[![herdr-orchestrate-kit intro video (86 s), click to play](docs/video/poster.jpg)](docs/video/herdr-orchestrate-kit.mp4)
+https://github.com/user-attachments/assets/bab0ec97-1352-444c-9137-93e239617f89
 
-▶ [Watch the video (86 s, mp4)](docs/video/herdr-orchestrate-kit.mp4). It shows three real herdr workers running at the same time, watching them from another PC with `herdr --remote`, the reviewer and verify-law (verifier, critic, developer, tester) setup, toggling features with `/herdr-config`, and the final merge.
+86 seconds. It shows three real herdr workers running at the same time, watching them from another PC with `herdr --remote`, the reviewer and verify-law (verifier, critic, developer, tester) setup, toggling features with `/herdr-config`, and the final merge. ([Download the mp4](docs/video/herdr-orchestrate-kit.mp4))
 
 | 0:00 Live workers | 0:56 verify-law structure |
 |---|---|
