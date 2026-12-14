@@ -43,7 +43,7 @@
 #   한도에 걸리면 그 계정을 "resets …" 시각까지 풀에서 빼고 다른 계정으로 이어서 띄운다. Fable 여유가 있는 계정이
 #   하나도 없을 때만 Opus xhigh로 대체한다. ORCH_POOL=0이면 풀 없이 지휘 세션 계정, ORCH_ACCOUNT=<계정>이면 고정.
 #   옛 이름: fable=code:4, opus-high=code:2, opus=code:1, sonnet=research:1, opusmax=code:4의 Fable 대체(Opus xhigh)
-ORCH_VERSION=1.4.0
+ORCH_VERSION=1.4.1
 SELF="${BASH_SOURCE[0]}"
 SKILL_DIR=$(cd "$(dirname "$SELF")/.." && pwd)
 TRUST_PY="$SKILL_DIR/templates/trust_dir.py"
@@ -402,7 +402,7 @@ PYEOF
 #   BOARD_LINK_DIR(웹 서버가 내보내는 폴더 — 있으면 그 안에 BOARD_NAME 링크) · BOARD_URL(그 서버 주소) · BOARD_INTERVAL(초, 기본 120)
 BOARD_OUT=${BOARD_OUT:-${ROOT:+$ROOT/.orch/board}}; BOARD_NAME=${BOARD_NAME:-$SESSION}; BOARD_INTERVAL=${BOARD_INTERVAL:-120}
 board_on() { [[ $BOARD == on || $BOARD == 1 ]]; }
-board_build() { ROOT=$ROOT WTROOT=$WTROOT BASE=$BASE SESSION=$SESSION BOARD_OUT=$BOARD_OUT BOARD_TITLE=${BOARD_TITLE:-} \
+board_build() { ROOT=$ROOT WTROOT=$WTROOT BASE=$BASE SESSION=$SESSION HERDR=$HERDR BOARD_OUT=$BOARD_OUT BOARD_TITLE=${BOARD_TITLE:-} \
   BOARD_INTERVAL=$BOARD_INTERVAL ORCH_POOL=$ORCH_POOL POOL_PY=$POOL_PY "$PY" "$SKILL_DIR/bin/taskboard.py"; }
 # 일꾼·리뷰·병합에서 부른다. 판이 꺼져 있으면 아무것도 안 하고, 켜져 있으면 뒤에서 조용히(부른 쪽 출력·시간을 건드리지 않게).
 board_auto() { board_on || return 0; ( exec bash "$SELF" stage "$@" ) >/dev/null 2>&1 </dev/null & }

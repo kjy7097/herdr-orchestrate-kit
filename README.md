@@ -240,10 +240,16 @@ When orchestration starts, the conductor first asks: **"Do you want a task board
   - Recently merged tasks and the `.orch/BACKLOG.md` queue
   - Per-account usage, if you use the account pool
 - Stages are distinguished by shape (● ◆ ■ ○ ✓) and text, not just color.
+- **Every active task gets a status**, so you can tell at a glance whether it is stuck, finished, or waiting on something else:
+  - ▶ **Working**: one of the task's worker tabs is busy (herdr `working`). The worker's current activity is shown in one line.
+  - ✓ **Done**: the worker is idle and a handoff or result file (`.orch/handoff/`, `.orch/verify/results/`, `.orch/review/`) was committed after the stage was last set. It's waiting for the conductor to pick it up. This doesn't rely on a "DONE" commit title.
+  - ⏸ **Waiting**: the stage is `대기 — <reason>` (waiting), the BACKLOG line says it runs after another task, or a verify-law role of the same task (such as the tester) is working. Task IDs mentioned in the reason are shown.
+  - ⚠ **Possibly stuck**: the worker is idle with no handoff, is stuck on a permission prompt, has shown the same screen for 15 minutes while "working" (`BOARD_FROZEN_MIN`), or there is no tab and no handoff.
+  - Each task also shows a stage bar (develop → tester → verify → merge), time spent in the current stage, and when it last committed.
 
 **It updates itself.**
 - Launching a worker marks the task "developing", launching a reviewer marks it "verifier review", merging marks it "merged", and the board is regenerated each time.
-- Other stages (fixing, tester check, waiting with a reason) are recorded by the conductor, e.g. `orch.sh stage T1 "수정 중"` ("fixing"). Stage names are fixed Korean strings: `개발 중` (developing), `수정 중` (fixing), `테스터 확인` (tester check), `검증자 검토` (verifier review), `대기 — <reason>` (waiting), `합침` (merged).
+- Other stages (fixing, tester check, waiting with a reason) are recorded by the conductor, e.g. `orch.sh stage T1 "수정 중"` ("fixing"). Stage names are fixed Korean strings: `개발 중` (developing), `수정 중` (fixing), `테스터 확인` (tester check), `검증자 검토` (verifier review), `대기 — <reason>` (waiting), `합침` (merged). Write the reason with waiting stages (e.g. `대기 — T3 병합 뒤`, "after T3 merges") so the board can show what the task is waiting for.
 - On macOS (launchd) and Linux (crontab) the board is rebuilt every 2 minutes, and the page auto-refreshes every 2 minutes. On Windows it is rebuilt only when a stage changes.
 
 ```bash

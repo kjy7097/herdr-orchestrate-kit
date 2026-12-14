@@ -10,11 +10,16 @@ orch.sh가 프로젝트 설정(.orch/config.sh)을 읽어 환경변수로 넘긴
   .orch/status/<과제>.txt = "때<TAB>단계<TAB>누가" (orch.sh stage가 쓴다 — 지휘자가 적은 단계가 먼저)
   git worktree의 task/<과제> 가지 = 진행 중 · $BASE의 "merge task/<과제>" 커밋 = 합침
   .orch/models.log = 과제별 마지막 모델·계정 · .orch/BACKLOG.md = 대기열(## 묶음 아래 - 줄)
+  herdr(HERDR · SESSION) pane list의 agent_status · pane read 화면 + 인계·결과 파일 커밋 시각
+    → 과제마다 상태 ▶ 일하는 중 · ✓ 끝남 · ⏸ 기다림 · ⚠ 멈춤 의심(BOARD_FROZEN_MIN, 기본 15분)
 색만으로 가르지 않는다: 단계마다 모양(● ◆ ■ ○ ✓)과 글을 같이 쓴다.
 """
+import hashlib
 import html
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -138,6 +143,209 @@ def models():
     return res
 
 
+# ── 과제 상태: ▶ 일하는 중 · ✓ 끝남 · ⏸ 기다림 · ⚠ 멈춤 의심 ──
+# "멈춘 건지 끝난 건지 다른 과제를 기다리는 건지"를 한눈에. 끝남은 커밋 제목('DONE')이 아니라
+# 일꾼 탭이 쉬는지(herdr agent_status)와 인계·결과 파일이 단계를 적은 뒤에 커밋됐는지로 본다.
+HERDR = os.environ.get("HERDR") or shutil.which("herdr") or next(
+    (c for c in ("/opt/homebrew/bin/herdr", os.path.expanduser("~/.local/bin/herdr"), "/usr/local/bin/herdr") if os.path.exists(c)), "")
+SESSION = os.environ.get("SESSION") or ""
+FROZEN_MIN = int(os.environ.get("BOARD_FROZEN_MIN") or 15)   # 일하는 중인데 화면이 이만큼 그대로면 멈춤 의심
+STATE_FILE = ORCH / "status" / ".board_state.json"           # 탭 화면 지문(멈춤 판정용). status/는 저장소에 안 들어간다
+HANDOFF = [".orch/handoff/{t}.md", ".orch/verify/results/{t}.md", ".orch/review/{t}.md"]
+LADDER = ["개발", "테스터", "검증", "합침"]
+STATE_MARK = {"run": "▶", "done": "✓", "wait": "⏸", "stall": "⚠", "unknown": "?"}
+STATE_NAME = {"run": "일하는 중", "done": "끝남", "wait": "기다림", "stall": "멈춤 의심", "unknown": "알 수 없음"}
+
+
+def normpath(p):
+    """맥·리눅스·윈도우(Git Bash /c/…, C:\\…) 경로를 견줄 수 있게 맞춘다."""
+    s = str(p).replace("\\", "/").rstrip("/")
+    m = re.match(r"^/([A-Za-z])/(.*)$", s)
+    if m:
+        s = m.group(1) + ":/" + m.group(2)
+    return s.lower() if re.match(r"^[A-Za-z]:/", s) else s
+
+
+def herdr(*args, timeout=15):
+    if not HERDR or not SESSION:
+        return ""
+    return sh([HERDR, "--session", SESSION] + list(args), timeout=timeout)
+
+
+def panes_by_task(W):
+    """과제 → 그 worktree 안에 있는 herdr 탭들. herdr를 못 읽으면 None."""
+    try:
+        panes = json.loads(herdr("pane", "list"))["result"]["panes"]
+    except Exception:
+        return None
+    roots = sorted(((normpath(p), t) for t, p in W.items()), key=lambda x: -len(x[0]))
+    out = {}
+    for p in panes:
+        cwd = normpath(p.get("cwd") or "")
+        for root, tid in roots:
+            if cwd == root or cwd.startswith(root + "/"):
+                out.setdefault(tid, []).append(p)
+                break
+    return out
+
+
+def pane_screen(pid):
+    """(지금 하는 일 한 줄, 화면 지문). 예: '✽ Osmosing… (Run tests · 12m 3s · ↓ 9k tokens)' → 'Run tests (12m 3s째)'."""
+    txt = herdr("pane", "read", pid, "--lines", "40", timeout=10)
+    act = ""
+    for line in txt.splitlines():
+        m = re.match(r"^\s*\S\s+\S+…\s*\((.*)\)\s*$", line)
+        if m:
+            act = m.group(1)
+    keep = [x.strip() for x in act.split(" · ") if x.strip() and not re.match(
+        r"^((\d+h\s*)?(\d+m\s*)?\d+s|[↓↑]\s*[\d.,]+k?\s*tokens|thinking.*|esc to.*)$", x.strip())]
+    el = re.search(r"\b((?:\d+h\s*)?(?:\d+m\s*)?\d+s)\b", act)
+    act = (" · ".join(keep) or ("생각 중" if act else "")) + (" (%s째)" % el.group(1) if el else "")
+    return act, (hashlib.md5(txt.encode("utf-8")).hexdigest() if txt else "")
+
+
+def role_base(tid, W):
+    """verify-law 역할 worktree(T3X 테스터 · T3V 검증자 · T3C 비판자 · T3R 검토) → 본 과제 T3. 아니면 None."""
+    m = re.match(r"^(.*\d)([VCXR])$", tid)
+    return m.group(1) if m and (m.group(1) in W or (ORCH / "status" / (m.group(1) + ".txt")).exists()) else None
+
+
+def handoff_time(tid, wt, base=None):
+    """인계·결과·검토 파일을 마지막으로 커밋한(커밋 전이면 고친) 때. 없으면 0."""
+    paths = [p.format(t=x) for p in HANDOFF for x in ([tid, base] if base else [tid])]
+    t = sh(["git", "log", "-1", "--format=%ct", BASE + "..HEAD", "--"] + paths, cwd=wt).strip()
+    best = int(t) if t.isdigit() else 0
+    for p in paths:
+        f = Path(wt) / p
+        if f.exists() and sh(["git", "status", "--porcelain", "--", p], cwd=wt).strip():
+            best = max(best, int(f.stat().st_mtime))
+    return best
+
+
+def last_commit_time(wt):
+    t = sh(["git", "log", "-1", "--format=%ct", BASE + "..HEAD"], cwd=wt).strip()
+    return int(t) if t.isdigit() else 0
+
+
+def ago(t):
+    if not t:
+        return ""
+    m = int((time.time() - t) // 60)
+    return "%d분" % m if m < 60 else "%d시간 %d분" % (m // 60, m % 60) if m < 1440 else "%d일" % (m // 1440)
+
+
+def ladder_pos(stage):
+    for i, keys in ((1, ("테스터",)), (2, ("검증", "검토")), (3, ("합침",))):
+        if any(k in stage for k in keys):
+            return i
+    return 0
+
+
+def backlog_waits(tids):
+    """BACKLOG 줄에 '…뒤'가 있으면 그 줄의 과제는 다른 것을 기다리는 중."""
+    out = {}
+    for g in backlog():
+        for row in g["rows"]:
+            if "뒤" not in row:
+                continue
+            for t in tids:
+                if re.search(r"(?<![\w-])" + re.escape(t) + r"(?![\w-])", row.split(" — ")[0]):
+                    out.setdefault(t, row.split(" — ", 1)[-1][:80])
+    return out
+
+
+def classify(active, W):
+    """active = [(tid, stage, detail)] → tid → {state, why, pos, since, last}."""
+    P = panes_by_task(W)
+    try:
+        prev = json.loads(read(STATE_FILE) or "{}")
+    except Exception:
+        prev = {}
+    now, new_state, res = time.time(), {}, {}
+    waits = backlog_waits([a[0] for a in active])
+    stages = {a[0]: a[1] for a in active}
+    roles = {}
+    for tid in stages:
+        b = role_base(tid, W)
+        if b:
+            roles.setdefault(b, []).append(tid)
+    for tid, stg, _ in active:
+        wt = W[tid]
+        base = role_base(tid, W)
+        sf = ORCH / "status" / (tid + ".txt")
+        if not sf.exists() and base:
+            sf = ORCH / "status" / (base + ".txt")   # 역할 worktree는 본 과제의 단계를 따른다
+        stage_t = sf.stat().st_mtime if sf.exists() else 0
+        hand_t, last_t = handoff_time(tid, wt, base), last_commit_time(wt)
+        ps = (P or {}).get(tid, [])
+        working = [p for p in ps if p.get("agent_status") == "working"]
+        blocked = [p for p in ps if p.get("agent_status") == "blocked"]
+        role_busy = [x for x in roles.get(tid, []) if any(p.get("agent_status") == "working" for p in (P or {}).get(x, []))]
+        bstg = stages.get(base, read(sf).split("\t")[1] if base and len(read(sf).split("\t")) > 1 else "") if base else ""
+        wait_txt = stg if stg.startswith("대기") else bstg if bstg.startswith("대기") else waits.get(tid, "")
+        r = {"pos": ladder_pos(stg), "since": ago(stage_t or last_t), "last": ago(last_t)}
+        if working:
+            acts, frozen = [], False
+            for p in working:
+                act, fp = pane_screen(p["pane_id"])
+                old = prev.get(p["pane_id"], {})
+                first = old.get("t", now) if fp and old.get("fp") == fp else now
+                new_state[p["pane_id"]] = {"fp": fp, "t": first}
+                frozen = frozen or bool(fp and now - first >= FROZEN_MIN * 60)
+                if act:
+                    acts.append(act)
+            r.update(state="stall", why="일꾼 화면이 %d분 넘게 그대로" % FROZEN_MIN) if frozen else \
+                r.update(state="run", why=" / ".join(acts)[:120] or "일꾼 작업 중")
+        elif blocked:
+            r.update(state="stall", why="일꾼이 허락·입력을 기다림 — 탭을 확인")
+        elif role_busy:
+            r.update(state="wait", why="%s 일하는 중 — 테스터·검증 차례" % " · ".join(role_busy))
+        elif wait_txt:
+            on = sorted(set(re.findall(r"(?<![\w-])[A-Z]+\d+[A-Z]?\b", wait_txt)) - {tid})
+            body = re.sub(r"^대기\s*[—-]?\s*", "", wait_txt).strip() or "까닭 안 적힘"
+            why = (" · ".join(on) + " 기다림 — " if on else "") + body
+            r.update(state="wait", why=why + (" · 인계 커밋됨(%s 전)" % ago(hand_t) if hand_t else ""))
+        elif hand_t and hand_t >= stage_t:
+            what = "검토 끝" if ("검증" in stg or "검토" in stg) else "테스터 결과 나옴" if "테스터" in stg else "인계 커밋됨"
+            r.update(state="done", why="%s %s 전 · 지휘자 확인 기다림" % (what, ago(hand_t)))
+        elif P is None:
+            r.update(state="unknown", why="herdr 상태를 못 읽음(서버가 꺼졌거나 다른 기기)")
+        elif ps:
+            r.update(state="stall", why="일꾼은 쉬는데 인계 커밋이 없음" + (" · 마지막 커밋 %s 전" % ago(last_t) if last_t else ""))
+        else:
+            r.update(state="stall", why="일꾼 탭이 없고 인계 커밋도 없음")
+        res[tid] = r
+    try:
+        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        STATE_FILE.write_text(json.dumps(new_state), encoding="utf-8")
+    except Exception:
+        pass
+    return res
+
+
+def badge(s):
+    return "<span class='sb %s'>%s %s</span>" % (s, STATE_MARK[s], STATE_NAME[s])
+
+
+def ladder_html(r):
+    if r["state"] == "wait":
+        return ""
+    pos = r["pos"]
+    segs = "".join("<i class='%s'></i>" % ("on" if i <= pos else "") for i in range(len(LADDER)))
+    return "<div class='lad' role='img' aria-label='%d/%d %s'>%s</div><div class='ladt'>%d/%d %s</div>" % (
+        pos + 1, len(LADDER), LADDER[pos], segs, pos + 1, len(LADDER), LADDER[pos])
+
+
+def state_summary(S):
+    cnt = {}
+    for r in S.values():
+        cnt[r["state"]] = cnt.get(r["state"], 0) + 1
+    order = ["run", "done", "wait", "stall", "unknown"]
+    return "<div class='sums'>%s</div>" % "".join(
+        "<span class='sb %s'>%s %s <b>%d</b></span>" % (k, STATE_MARK[k], "끝남 · 확인 기다림" if k == "done" else STATE_NAME[k], cnt[k])
+        for k in order if cnt.get(k))
+
+
 def backlog():
     groups, cur = [], None
     for line in read(ORCH / "BACKLOG.md").splitlines():
@@ -188,8 +396,19 @@ th{color:var(--dim);font-weight:600;font-size:12px} .id{font-family:ui-monospace
 .fill.lo{background:var(--ok)} .fill.mid{background:var(--acc)} .fill.hi{background:var(--bad);background-image:repeating-linear-gradient(45deg,transparent 0 4px,rgba(0,0,0,.3) 4px 7px)}
 .bar span{position:absolute;left:6px;top:0;font-size:11.5px;line-height:18px}
 ul{margin:4px 0;padding-left:20px} a{color:var(--acc)}
+.sb{display:inline-block;border:1.5px solid var(--line);border-radius:999px;padding:1px 9px;font-size:12.5px;font-weight:700;white-space:nowrap;margin:0 6px 3px 0}
+.sb.run{border-color:var(--acc);color:var(--acc)} .sb.done{border:3px double var(--ok);color:var(--ok)}
+.sb.wait{color:var(--dim);border-style:dashed} .sb.stall{border-color:var(--bad);color:#fff;background:var(--bad)} .sb.unknown{color:var(--dim)}
+.sums{margin:6px 0 10px} .sums b{font-size:14px;margin-left:2px} .kc .sb{font-size:11px;padding:0 6px;margin-right:4px}
+.why{font-size:13px;margin:1px 0 3px} .ttl{color:var(--dim);font-size:12.5px}
+tr.row.stall td:first-child{box-shadow:inset 4px 0 var(--bad)} tr.row.done td:first-child{box-shadow:inset 4px 0 var(--ok)}
+.lad{display:flex;gap:3px;margin-top:5px;max-width:140px} .lad i{flex:1;height:7px;border-radius:2px;border:1px solid var(--dim)} .lad i.on{background:var(--ink);border-color:var(--ink)}
+.ladt{font-size:11.5px;color:var(--dim);font-weight:400}
 @media (max-width:700px){.kanban{grid-template-columns:1fr}.kcol{min-width:0}.tiles{grid-template-columns:repeat(2,1fr)}
- .card table th:nth-child(4),.card table td:nth-child(4){display:none} body{font-size:14.5px}}
+ .card table th:nth-child(4),.card table td:nth-child(4){display:none} body{font-size:14.5px}
+ table.act,table.act tbody{display:block;width:100%} table.act tr:first-child,table.act td:nth-child(5){display:none}
+ table.act tr.row{display:grid;grid-template-columns:52px minmax(0,1fr);border-bottom:1px solid var(--line)}
+ table.act tr.row td{border:0;padding:4px 6px;min-width:0;overflow-wrap:anywhere} table.act td.st{grid-column:2;white-space:normal}}
 """
 
 
@@ -232,19 +451,26 @@ def build():
     cols = {"wait": [], "dev": [], "check": [], "done": []}
     for tid, stg in waiting:
         cols["wait"].append(card(tid, "wait", " <span class='cnt'>○ %s</span>" % esc(stg) if stg != "대기" else ""))
+    S = classify(active, W)
     for tid, stg, _ in active:
         mark, col = stage_of(stg)
-        cols["check" if col == "check" else "dev"].append(card(tid, "", " <span class='cnt'>%s %s</span>" % (mark, esc(stg))))
+        cols["check" if col == "check" else "dev"].append(
+            "<div class='kc'>%s<span class='id'>%s</span> %s <span class='cnt'>%s %s</span></div>" % (
+                badge(S[tid]["state"]), esc(tid), esc(T[tid]["title"][:70]), mark, esc(stg)))
     for tid in recent[:10]:
         cols["done"].append(card(tid, "done", " <span class='cnt'>✓ %s</span>" % esc(M.get(tid, ""))))
     heads = [("○ 대기", "wait", n_wait), ("● 개발 · 수정", "dev", None), ("◆■ 테스트 · 검토", "check", None), ("✓ 최근 합침", "done", n_done)]
     kb = "".join("<div class='kcol'><div class='kh'>%s <span class='cnt'>%d</span></div>%s</div>" % (
         h, c if c is not None else len(cols[k]), "".join(cols[k]) or "<div class='legend'>없음</div>") for h, k, c in heads)
 
+    sorder = {"stall": 0, "done": 1, "run": 2, "wait": 3, "unknown": 4}
     act_rows = "".join(
-        "<tr><td class='id'>%s</td><td>%s</td><td class='st'>%s %s</td><td class='d'>%s</td><td class='det'>%s</td></tr>" % (
-            esc(t), esc(T[t]["title"]), stage_of(s)[0], esc(s), esc(T[t]["alloc"]), esc(d[:110]))
-        for t, s, d in sorted(active, key=lambda a: ({"dev": 0, "check": 1}.get(stage_of(a[1])[1], 2), natkey(a[0]))))
+        "<tr class='row %s'><td class='id'>%s</td><td>%s<div class='why'>%s</div><div class='ttl'>%s</div></td>"
+        "<td class='st'>%s %s%s<div class='det'>이 단계 %s째%s</div></td><td class='d'>%s</td><td class='det'>%s</td></tr>" % (
+            S[t]["state"], esc(t), badge(S[t]["state"]), esc(S[t]["why"]), esc(T[t]["title"]),
+            stage_of(s)[0], esc(s), ladder_html(S[t]), esc(S[t]["since"] or "-"),
+            (" · 마지막 커밋 %s 전" % esc(S[t]["last"])) if S[t]["last"] else "", esc(T[t]["alloc"]), esc(d[:110]))
+        for t, s, d in sorted(active, key=lambda a: (sorder.get(S[a[0]]["state"], 4), {"dev": 0, "check": 1}.get(stage_of(a[1])[1], 2), natkey(a[0]))))
     done_rows = "".join("<tr><td class='id'>%s</td><td>%s</td><td class='d'>%s</td></tr>" % (esc(t), esc(T[t]["title"]), esc(M.get(t, ""))) for t in recent[:30])
     wait_rows = "".join("<li><span class='id'>%s</span> %s%s</li>" % (esc(t), esc(T[t]["title"]), "" if s == "대기" else " — " + esc(s)) for t, s in waiting)
 
@@ -261,9 +487,12 @@ def build():
            "<div class='tiles'>%s</div>" % th,
            "<div class='prog' role='img' aria-label='진척 %d%%'><div class='pf' style='width:%d%%'></div></div>" % (pct, pct),
            "<div class='legend'>진척 %d%% = 완료 %d ÷ (완료 + 진행 중 %d + 대기 %d)</div>" % (pct, n_done, n_act, n_wait),
-           "<h2>한눈에</h2><div class='kanban'>%s</div>" % kb,
-           "<h2>진행 중 자세히 (%d)</h2><div class='card'><table><tr><th>과제</th><th>내용</th><th>단계</th><th>배분</th><th>누가 · 마지막 기록</th></tr>%s</table>" % (
-               n_act, act_rows or "<tr><td colspan=5>없음</td></tr>"),
+           "<h2>한눈에</h2>%s<div class='kanban'>%s</div>" % (state_summary(S), kb),
+           "<h2>진행 중 자세히 (%d)</h2>%s<div class='card'><table class='act'><tr><th>과제</th><th>상태 · 내용</th><th>단계</th><th>배분</th><th>누가 · 마지막 기록</th></tr>%s</table>" % (
+               n_act, state_summary(S), act_rows or "<tr><td colspan=5>없음</td></tr>"),
+           "<div class='legend'>상태: ▶ 일하는 중(일꾼 탭이 바쁨) · ✓ 끝남(일꾼이 쉬고 인계·결과 파일이 커밋됨 — 지휘자 확인 기다림) · "
+           "⏸ 기다림(단계가 '대기 — 까닭'이거나 BACKLOG에 '…뒤') · ⚠ 멈춤 의심(일꾼이 쉬는데 인계 없음, 허락 대기, 화면 %d분째 그대로). "
+           "막대 = 개발 → 테스터 → 검증 → 합침 중 지금 칸.</div>" % FROZEN_MIN,
            "<div class='legend'>● 개발 · 수정 &nbsp; ◆ 테스터 &nbsp; ■ 검증자 · 리뷰어 &nbsp; ○ 대기 &nbsp; ✓ 합침 — 순서: 개발 → (테스트 · 검토) → 불합격이면 수정 → 합침</div></div>"]
     if wait_rows:
         out.append("<h2>지시서만 있고 아직 안 한 과제 (%d)</h2><div class='card'><ul>%s</ul></div>" % (n_wait, wait_rows))
