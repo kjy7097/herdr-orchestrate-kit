@@ -129,7 +129,7 @@ flowchart LR
 ## 설치
 
 ```bash
-gh repo clone <owner>/herdr-orchestrate-kit && cd herdr-orchestrate-kit && ./install.sh
+gh repo clone kjy7097/herdr-orchestrate-kit && cd herdr-orchestrate-kit && ./install.sh
 ```
 
 `install.sh`가 하는 일(여러 번 돌려도 된다):
@@ -307,6 +307,6 @@ skills/verify-law/
   templates/                  .orch/verify/README.md와 역할별 지시서 틀
 ```
 
-## 라이선스
+## License
 
-정하지 않았다.
+MIT. 전문은 [LICENSE](LICENSE)에 있다.
