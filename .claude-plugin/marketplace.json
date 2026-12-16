@@ -1,0 +1,15 @@
+{
+  "name": "herdr-orchestrate-kit",
+  "owner": {
+    "name": "Jaeyoung Kim"
+  },
+  "description": "herdr-orchestrate-kit: run parallel Claude Code workers with Herdr (conductor skill, verify-law skill, /herdr-config).",
+  "plugins": [
+    {
+      "name": "herdr-orchestrate-kit",
+      "source": "./",
+      "description": "Conductor skill for parallel Claude Code workers in Herdr, the verify-law verification skill, and the /herdr-config command.",
+      "category": "productivity"
+    }
+  ]
+}

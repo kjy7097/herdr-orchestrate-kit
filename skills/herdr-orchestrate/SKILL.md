@@ -9,7 +9,7 @@ description: Herdr로 여러 Claude 일꾼을 병렬로 돌려 프로젝트를 �
 
 **지휘를 시작하거나 재개할 때마다 이 SKILL.md를 다시 읽는다.** 세션은 시작할 때 읽은 스킬 내용을 계속 들고 있어서, 오래 켜 둔 세션은 옛 규칙으로 지휘하게 된다.
 
-아래에서 `$S`는 이 스킬 폴더(보통 `~/.claude/skills/herdr-orchestrate`)다.
+아래에서 `$S`는 이 스킬 폴더 `${CLAUDE_SKILL_DIR}`다(스킬을 불러올 때 나오는 "Base directory for this skill" 경로와 같다). `./install.sh`로 깔았으면 보통 `~/.claude/skills/herdr-orchestrate`, Claude Code 플러그인으로 깔았으면 `~/.claude/plugins/cache/<마켓>/herdr-orchestrate-kit/<버전>/skills/herdr-orchestrate`다. 플러그인 폴더는 버전마다 바뀌므로 경로를 외워 두지 말고 이 줄의 경로를 쓴다.
 
 ## 0. 공용 실행기 — 프로젝트에 orch.sh를 복사하지 않는다
 
@@ -17,10 +17,13 @@ description: Herdr로 여러 Claude 일꾼을 병렬로 돌려 프로젝트를 �
   - `.orch/config.sh`: 세션명, 경로, TEST_CMD, REVIEW_FOCUS
   - `.orch/bin/orch.sh`: 공용 실행기를 부르는 shim
 - 그래서 스킬만 고치면 모든 프로젝트가 다음 호출부터 같은 버전을 쓴다. 프로젝트마다 복사본을 두면 판이 여러 개로 갈린다.
-- 전역 설정은 `$S/config.sh`(모델 ID, 배분표 덮어쓰기, Mythos, 계정 풀, 코드모드, 메모리 하한)다. 재설치해도 남길 값은 `~/.config/herdr-orchestrate/config.sh`에 적는다. 프로젝트 `.orch/config.sh`에 같은 이름을 적으면 그 프로젝트만 바뀐다.
+- 전역 설정은 `$S/config.sh`(모델 ID, 배분표 덮어쓰기, Mythos, 계정 풀, 코드모드, 메모리 하한)다. 재설치·플러그인 업데이트에도 남길 값은 `~/.config/herdr-orchestrate/config.sh`에 적는다(`$S` 안의 파일은 그때 통째로 바뀐다). 프로젝트 `.orch/config.sh`에 같은 이름을 적으면 그 프로젝트만 바뀐다.
+- **출력 언어** `ORCH_LANG=ko|en|auto`(기본 auto = 로캘이 ko면 한국어, 아니면 영어). 설치할 때 고르고, `/herdr-config lang en` 또는 `orch.sh config lang en`으로 바꾼다. 사용자가 영어로 대화하면 en을 권한다. 현황판·설치 안내·실행기 출력·자동 단계 이름이 이 값을 따른다.
 - **메모리**: `orch.sh`는 이 기기 사용 가능 메모리가 `ORCH_MIN_FREE_GB`(기본 3GB)보다 적으면 일꾼·리뷰어를 띄우지 않고 종료코드 4로 끝난다. 그러면 끝난 일꾼 탭부터 닫고, 그래도 모자라면 사용자에게 알린다.
-- 새 프로젝트: `$S/bin/orch.sh init <루트> <세션명>`. 그 뒤 config.sh의 TEST_CMD·REVIEW_FOCUS와 WORKER.md를 채운다.
+- 새 프로젝트: `bash $S/bin/orch.sh init <루트> <세션명>`. 그 뒤 config.sh의 TEST_CMD·REVIEW_FOCUS와 WORKER.md를 채운다.
 - 옛 프로젝트(`.orch/bin/orch.sh`가 shim이 아닌 사본): 같은 `init`을 돌린다. 옛 파일은 `.bak-날짜`로 보관된다. 옛 파일의 테스트 명령·리뷰 초점은 config.sh로 옮긴다. 그 프로젝트를 다른 세션이 지휘 중이면 먼저 그 세션이 쉬는지 확인한다.
+- shim이 "실행기를 못 찾았다"고 하면(`./install.sh` 설치를 지우고 플러그인으로 옮겼거나, 플러그인을 지웠거나, 옛 shim) 같은 `bash $S/bin/orch.sh init <루트> <세션명>`을 다시 돌린다. config.sh·WORKER.md는 그대로 두고 shim만 바뀐다. 플러그인 업데이트로 버전 폴더가 바뀌는 것은 shim이 알아서 따라간다.
+- **설치 방식**: `./install.sh`(스킬을 `~/.claude/skills`에 복사, herdr 설치, 리뷰·verify-law 질문) 또는 Claude Code 플러그인 `herdr-orchestrate-kit`(스킬 이름 `herdr-orchestrate-kit:herdr-orchestrate`·`herdr-orchestrate-kit:verify-law`, 명령 `/herdr-orchestrate-kit:herdr-config`). 플러그인은 herdr를 깔지 않고 리뷰·verify-law도 묻지 않는다. 그래서 처음 지휘할 때 `init` 뒤 `.orch/bin/orch.sh doctor`로 herdr가 있는지 보고, 없으면 사용자에게 설치를 부탁한다(`brew install herdr` 또는 `curl -fsSL https://herdr.dev/install.sh | sh`, 윈도우는 PowerShell에서 `irm https://herdr.dev/install.ps1 | iex`). 일꾼용 `claude --dangerously-skip-permissions` 경고 동의도 사용자가 터미널에서 한 번 해 둬야 한다. 두 방식을 같이 깔면 스킬이 두 번 잡히므로 하나만 쓰라고 알린다.
 - `orch.sh doctor`로 버전·모델·계정 풀·shim·herdr 세션을 점검한다. 실행기를 고칠 때는 `ORCH_VERSION`을 올린다.
 
 ## 0. 과제 현황판 — 프로젝트를 시작할 때 먼저 묻는다
@@ -46,6 +49,7 @@ description: Herdr로 여러 Claude 일꾼을 병렬로 돌려 프로젝트를 �
   - `검증자 검토`
   - `대기 — <까닭>`(예: "대기 — T3 병합 뒤"). 까닭을 꼭 적는다. 판이 그 글과 과제 번호로 무엇을 기다리는지 보여 준다.
   - `합침`
+  - 영어도 된다: `developing` · `fixing` · `tester check` · `verifier review` · `waiting — <reason>`(`waiting: <reason>`) · `merged`. 현황판은 두 언어를 다 읽고, 자동으로 적는 단계는 `ORCH_LANG`을 따른다.
 - 판은 단계가 바뀔 때마다 다시 만들어진다. 사용자에게 진행을 보고할 때 판 주소를 같이 준다.
 - 웹으로 보려면 사용자 설정(`~/.config/herdr-orchestrate/config.sh`)에 두 값을 적는다.
   - `BOARD_LINK_DIR=<웹 서버가 내보내는 폴더>`
@@ -53,7 +57,7 @@ description: Herdr로 여러 Claude 일꾼을 병렬로 돌려 프로젝트를 �
   - 그러면 판 주소가 `<BOARD_URL>/<세션명>/`이 된다. 없으면 파일 경로(`file://…`)만 준다.
 
 ## 0. 리뷰·검증 켜고 끄기
-- 리뷰어와 verify-law는 사용자가 설치할 때 고르고, 그 뒤에는 `/herdr-config` 명령이나 `orch.sh config`로 바꾼다. 설정 파일을 직접 고치지 않는다.
+- 리뷰어와 verify-law는 `./install.sh`로 깔 때 사용자가 고른다. 플러그인으로 깔았으면 묻지 않고 기본값(리뷰 모든 과제, verify-law 코딩 난이도 3 이상)으로 시작하므로, 사용자 설정 파일(`~/.config/herdr-orchestrate/config.sh`)이 아직 없으면 처음 지휘할 때 `orch.sh config`의 두 줄을 보여 주고 `/herdr-config`로 바꿀 수 있다고 한 번 알린다. 그 뒤에는 `/herdr-config` 명령(플러그인이면 `/herdr-orchestrate-kit:herdr-config`)이나 `orch.sh config`로 바꾼다. 설정 파일을 직접 고치지 않는다.
   - 리뷰어: 켬(모든 과제) | 난이도 N 이상만 | 끔
   - verify-law: **코딩 과제(`code`, `sec`)에만** 건다. 켬(코딩 난이도 N 이상, 기본 3) | 끔. 문서·PPT·조사 과제는 `+code`가 붙어도 verify-law를 걸지 않는다.
 - **과제마다 리뷰·검증 전에 `orch.sh policy T`를 보고 따른다.** `review=off`면 리뷰를 건너뛰고(`review-claude`도 리뷰어 없이 `VERDICT: SKIPPED`를 낸다) 인계·테스트를 지휘자가 확인한 뒤 병합한다. `verify_law=off`면 verify-law를 부르지 않는다.
@@ -62,11 +66,11 @@ description: Herdr로 여러 Claude 일꾼을 병렬로 돌려 프로젝트를 �
 - 보고에 리뷰·검증을 건너뛴 과제를 적는다.
 
 ## 0. 검증이 필요한 과제는 verify-law 스킬
-`orch.sh policy T`가 `verify_law=on`인 코딩 과제(기본: 코딩 난이도 3·4), 그리고 그중 사용자가 직접 확인하던 것, 숫자·규칙이 조용히 틀릴 수 있는 과제는 **verify-law 스킬을 Skill 도구로 불러** 검증자·비판자·테스터를 개발자와 따로 띄운다(역할마다 새 탭, 파일로만 주고받음, 지휘자는 전달만). 그런 과제의 판정은 아래 3절의 리뷰어 하나로 끝내지 않는다. 쉬운 과제는 기본 법 테스터만.
+`orch.sh policy T`가 `verify_law=on`인 코딩 과제(기본: 코딩 난이도 3·4), 그리고 그중 사용자가 직접 확인하던 것, 숫자·규칙이 조용히 틀릴 수 있는 과제는 **verify-law 스킬을 Skill 도구로 불러**(플러그인으로 깔았으면 이름이 `herdr-orchestrate-kit:verify-law`) 검증자·비판자·테스터를 개발자와 따로 띄운다(역할마다 새 탭, 파일로만 주고받음, 지휘자는 전달만). 그런 과제의 판정은 아래 3절의 리뷰어 하나로 끝내지 않는다. 쉬운 과제는 기본 법 테스터만.
 
 ## 1. 모델 배분 — 카테고리 × 난이도
 
-지휘자가 과제마다 카테고리와 난이도를 정해 **지시서 첫머리에 `배분: code:4` 줄**로 적는다. 그다음 `orch.sh worker auto …`로 띄우면 실행기가 그 줄을 읽어 모델·effort를 고른다. 직접 `worker code:4 …`로 줘도 된다.
+지휘자가 과제마다 카테고리와 난이도를 정해 **지시서 첫머리에 `배분: code:4` 줄**(영어 `Allocation: code:4`도 된다)로 적는다. 그다음 `orch.sh worker auto …`로 띄우면 실행기가 그 줄을 읽어 모델·effort를 고른다. 직접 `worker code:4 …`로 줘도 된다.
 
 난이도
 1. 단순: 틀대로 하는 일. 틀리면 바로 보인다.
@@ -192,7 +196,7 @@ $O sweep                      # 상태를 볼 때마다: 모든 탭의 한도 �
 
 ## 4. 새 프로젝트에 세팅하기
 
-1. `$S/bin/orch.sh init <루트> <이름>`을 돌리고 `.orch/config.sh`(TEST_CMD, REVIEW_FOCUS)와 `.orch/WORKER.md`(템플릿의 `<…>` 칸)를 채운다. `.orch`를 커밋한다.
+1. `bash $S/bin/orch.sh init <루트> <이름>`을 돌리고 `.orch/config.sh`(TEST_CMD, REVIEW_FOCUS)와 `.orch/WORKER.md`(템플릿의 `<…>` 칸)를 채운다. `.orch`를 커밋한다.
    - 이때 사용자에게 과제 현황판을 같이 만들지 묻는다(0절 "과제 현황판").
 2. 전용 named session을 띄운다: `.orch/bin/orch.sh server`. 이미 떠 있으면 그대로 둔다. 다른 프로젝트 세션은 건드리지 않는다.
 3. 설계 문서·계약 파일을 커밋하고 지시서를 쓴다.

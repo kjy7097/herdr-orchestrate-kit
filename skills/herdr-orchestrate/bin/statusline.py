@@ -11,6 +11,7 @@ Fable과 rate_limits가 아직 없을 때는 ~/.claude/orch-state/usage.json 캐
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -23,6 +24,25 @@ TTL = 120
 R, Y, G, D, B, X = "\033[31m", "\033[33m", "\033[32m", "\033[2m", "\033[1m", "\033[0m"
 
 
+def _en():
+    """출력 언어: ORCH_LANG 환경변수 → 사용자 설정(~/.config/herdr-orchestrate/config.sh)의 ORCH_LANG → LC_ALL·LC_MESSAGES·LANG."""
+    v = (os.environ.get("ORCH_LANG") or "").strip().lower()
+    if v not in ("ko", "en"):
+        try:
+            txt = open(os.path.join(os.path.expanduser("~"), ".config", "herdr-orchestrate", "config.sh"), encoding="utf-8").read()
+            m = re.findall(r"^\s*(?:export\s+)?ORCH_LANG=[\"']?(\w+)", txt, re.M)
+            v = m[-1].lower() if m else v
+        except OSError:
+            pass
+    if v in ("ko", "en"):
+        return v == "en"
+    loc = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
+    return not loc.lower().startswith("ko")
+
+
+EN = _en()
+
+
 def color(p):
     return G if p < 70 else (Y if p < 90 else R)
 
@@ -32,7 +52,7 @@ def left(ts):
         return "?"
     s = int(ts - time.time())
     if s <= 0:
-        return "곧"
+        return "soon" if EN else "곧"
     d, h, m = s // 86400, s % 86400 // 3600, s % 3600 // 60
     return "%dd%dh" % (d, h) if d else ("%dh%02dm" % (h, m) if h else "%dm" % m)
 
@@ -87,9 +107,9 @@ def main():
     if used is not None:                        # 컨텍스트 창(이 대화가 모델 입력 한도 중 차지한 비율)
         pct = int(round(used))
         bar = "█" * (pct * 10 // 100) + "░" * (10 - pct * 10 // 100)
-        ctx = "컨텍스트 %s%d%%%s %s" % (color(pct), pct, X, D + bar + X)
+        ctx = "%s %s%d%%%s %s" % ("context" if EN else "컨텍스트", color(pct), pct, X, D + bar + X)
     else:
-        ctx = "컨텍스트 -"
+        ctx = "context -" if EN else "컨텍스트 -"
     line1 = "%s%s%s  %s%s%s%s  %s" % (B, name, X, B, model, X, (" " + eff) if eff else "", ctx)
 
     acct = U.acct_from_env()
@@ -119,16 +139,19 @@ def main():
         kick(acct, u)
     parts = [B + label(acct) + X]
     if u.get("ok"):
-        for key, title in (("session", "5시간"), ("week", "주간"), ("fable", "Fable")):
+        for key, title in (("session", "5h" if EN else "5시간"), ("week", "week" if EN else "주간"), ("fable", "Fable")):
             p = u.get(key)
             if p is None or (key == "fable" and u.get("fable_unknown")):
                 continue
             parts.append("%s %s%d%%%s %s(%s)%s" % (title, color(p), p, X, D, left(u.get(key + "_reset_ts")), X))
         age = int((time.time() - u.get("ts", 0)) / 60)
         if age >= 5 or u.get("stale_error"):
-            parts.append(D + "%d분 전 값" % age + X)
+            parts.append(D + ("as of %d min ago" if EN else "%d분 전 값") % age + X)
     else:
-        parts.append(D + ("사용량 읽는 중" if not u else "사용량 못 읽음: %s" % u.get("error", "?")) + X)
+        if EN:
+            parts.append(D + ("reading usage" if not u else "can't read usage: %s" % u.get("error", "?")) + X)
+        else:
+            parts.append(D + ("사용량 읽는 중" if not u else "사용량 못 읽음: %s" % u.get("error", "?")) + X)
     print(line1)
     print(" │ ".join(parts))
 

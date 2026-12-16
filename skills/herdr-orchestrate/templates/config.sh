@@ -1,4 +1,4 @@
-# herdr-orchestrate 프로젝트 설정. 공용 실행기(~/.claude/skills/herdr-orchestrate/bin/orch.sh)가 읽는다.
+# herdr-orchestrate 프로젝트 설정. 스킬의 공용 실행기(bin/orch.sh)가 읽는다.
 # 모델 ID·배분표·계정 풀 같은 전역 값은 스킬의 config.sh(또는 ~/.config/herdr-orchestrate/config.sh)에 있다.
 # 여기에 같은 이름을 적으면 이 프로젝트에서만 그 값을 쓴다.
 SESSION=@SESSION@                  # 이 프로젝트 전용 herdr named session

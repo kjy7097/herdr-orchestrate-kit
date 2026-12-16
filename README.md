@@ -8,7 +8,7 @@ A pair of Claude Code skills that turn one Claude Code session into a **conducto
 - **verify-law**: a review protocol for tasks where correctness matters (for example, coding tasks at difficulty 3–4). A verifier, a critic and a tester run as separate sessions from the developer and talk to each other only through files. Approved verification plans are kept as "laws" (`laws/`) and reused on later tasks. herdr-orchestrate calls it when needed.
 - **Task board (optional)**: at the start of a project, the conductor asks whether you want one. If you say yes, progress is published as a single web page that also reads well on a phone, and it updates itself whenever a worker starts, a review runs or a task is merged.
 
-> **Note:** the skills' own output (installer prompts, task board, stage names) is currently in Korean. Everything works the same in English conversations with Claude Code.
+> **Language:** installer prompts, `orch.sh` messages, the task board and stage names come in English or Korean. The installer asks first (default: your locale); change it later with `/herdr-config lang en` (or `ko`, `auto`), or set `ORCH_LANG` in the environment.
 
 ## Intro video
 
@@ -36,7 +36,7 @@ flowchart TB
 
     C -->|"plan & split tasks<br/>brief .orch/tasks/T.md"| O
 
-    subgraph SK["~/.claude/skills/herdr-orchestrate"]
+    subgraph SK["skills/herdr-orchestrate (skill folder)"]
         O["bin/orch.sh<br/>shared runner"]
         CFG["config.sh<br/>model IDs · allocation table · optional features"]
         P["bin/pool.py<br/>account pool (optional)"]
@@ -132,6 +132,30 @@ Runs on macOS, Linux and Windows.
 
 ## Installation
 
+### As a Claude Code plugin (recommended)
+
+In Claude Code:
+
+```
+/plugin marketplace add kjy7097/herdr-orchestrate-kit
+/plugin install herdr-orchestrate-kit@herdr-orchestrate-kit
+```
+
+From a terminal, the same thing is `claude plugin install herdr-orchestrate-kit --marketplace kjy7097/herdr-orchestrate-kit` (one line; it adds the marketplace first). Restart Claude Code (or run `/reload-plugins`) to load it. You get:
+- the skills `herdr-orchestrate-kit:herdr-orchestrate` and `herdr-orchestrate-kit:verify-law` (say "run this plan with herdr" as usual)
+- the command `/herdr-orchestrate-kit:herdr-config`. It is the `/herdr-config` described below; plugin commands only work with the plugin prefix, so type `/herdr-orchestrate-kit:herdr-config` wherever this README says `/herdr-config`
+
+The plugin only installs those. Do the rest once yourself:
+1. Install herdr if you don't have it: `brew install herdr`, or `curl -fsSL https://herdr.dev/install.sh | sh` (Windows: see [Requirements](#requirements)). The conductor checks for it with `orch.sh doctor` and tells you if it is missing.
+2. Accept the permission warning once (see **One-time setup** below).
+3. Review and verify-law start on the defaults (review every task; verify-law on coding tasks of difficulty 3 and up). Change them any time with `/herdr-orchestrate-kit:herdr-config` (see [Turning review and verification on or off](#turning-review-and-verification-on-or-off)). Your settings live in `~/.config/herdr-orchestrate/config.sh` and survive plugin updates.
+
+Updating: marketplaces other than the official ones don't auto-update unless you turn it on under **Marketplaces** in `/plugin`. To update by hand: `claude plugin marketplace update herdr-orchestrate-kit`, then `claude plugin update herdr-orchestrate-kit@herdr-orchestrate-kit`, and restart Claude Code. The plugin lives in `~/.claude/plugins/cache/herdr-orchestrate-kit/herdr-orchestrate-kit/<version>/`, so the folder changes with each version. Projects keep working after an update, because the project shim (`.orch/bin/orch.sh`) looks up the current version each time it runs.
+
+**Use one install method, not both.** If the `./install.sh` copy is also in `~/.claude/skills/`, Claude Code loads both skills (`herdr-orchestrate` and `herdr-orchestrate-kit:herdr-orchestrate`). To switch to the plugin, run `./uninstall.sh` first. While both are installed, project shims use the `~/.claude/skills` copy.
+
+### Manual install (install.sh)
+
 ```bash
 gh repo clone kjy7097/herdr-orchestrate-kit && cd herdr-orchestrate-kit && ./install.sh
 ```
@@ -161,8 +185,9 @@ Open your project in Claude Code, make a plan, then:
 What the conductor does (the skill walks it through):
 
 ```bash
-S=~/.claude/skills/herdr-orchestrate
-$S/bin/orch.sh init . myproj   # .orch/config.sh, .orch/bin/orch.sh (shim), WORKER.md
+S=~/.claude/skills/herdr-orchestrate   # skill folder: this path with ./install.sh; with the plugin it's the
+                                       # "Base directory for this skill" Claude Code shows when the skill loads
+bash $S/bin/orch.sh init . myproj   # .orch/config.sh, .orch/bin/orch.sh (shim), WORKER.md
 
 O=.orch/bin/orch.sh
 $O server                   # dedicated herdr session server for this project
@@ -203,16 +228,20 @@ Settings are read in this order, later ones winning: `skill config.sh → ~/.con
 
 ## Turning review and verification on or off
 
-**Choose at install time.** Running `./install.sh` in a terminal asks two questions (Enter accepts the recommended option; on reinstall, the current value is kept). The prompts are in Korean; translated:
+**Choose at install time.** Running `./install.sh` in a terminal first asks for the output language, then two questions about review (Enter accepts the default; on reinstall, the current value is kept):
 
 ```
+Output language / 출력 언어 — installer, task board, stage names, orch.sh messages
+  1) 한국어 (ko)   2) English (en)   3) auto — follow the locale / 로캘에 따라
 Reviewer — have a separate Fable high reviewer check each task a worker finishes?
   1) Review every task (recommended)   2) Only tasks at difficulty 3+   3) No review
 verify-law — run a separate verifier, critic and tester on coding tasks? (sessions per task: 2 → 4–5)
   1) Coding difficulty 3+ (recommended)   2) Coding difficulty 4 only   3) Off
 ```
 
-To skip the questions, pass flags: `./install.sh --review=off --verify=4` (values: `on` | `off` | `1`–`4` = that difficulty and above). Use `--yes` to accept the defaults.
+The language default is decided from your locale (`LC_ALL`, `LC_MESSAGES`, `LANG`: Korean if it starts with `ko`, otherwise English). If you are upgrading from an earlier version (a settings file without `ORCH_LANG`), the installer doesn't ask and keeps Korean output (`ORCH_LANG=ko`); switch with `/herdr-config lang en`.
+
+To skip the questions, pass flags: `./install.sh --lang=en --review=off --verify=4` (`--lang`: `ko` | `en` | `auto`; `--review`/`--verify`: `on` | `off` | `1`–`4` = that difficulty and above). Use `--yes` to accept the defaults.
 
 verify-law applies **only to coding tasks (`code`, `sec`)**. Doc, slide and research tasks get the reviewer only.
 
@@ -224,9 +253,10 @@ verify-law applies **only to coding tasks (`code`, `sec`)**. Doc, slide and rese
 /herdr-config review 3            review only tasks at difficulty 3+
 /herdr-config verify off          turn verify-law off
 /herdr-config verify 4 --project  verify-law for coding difficulty 4, this project only
+/herdr-config lang en             English output (lang ko: Korean, lang auto: follow the locale)
 ```
 
-You can also just say "turn off review" or "skip verification for this project", and the conductor runs the same command. From a terminal: `~/.claude/skills/herdr-orchestrate/bin/orch.sh config review off`. To see how the policy applies to a task, run `orch.sh policy T1`; to review a single task while review is off, use `ORCH_REVIEW_FORCE=1 orch.sh review-claude …`.
+You can also just say "turn off review" or "skip verification for this project", and the conductor runs the same command. From a terminal: `bash $S/bin/orch.sh config review off` (`$S` is the skill folder, see [Usage](#usage)). To see how the policy applies to a task, run `orch.sh policy T1`; to review a single task while review is off, use `ORCH_REVIEW_FORCE=1 orch.sh review-claude …`.
 
 ## Task board
 
@@ -243,20 +273,20 @@ When orchestration starts, the conductor first asks: **"Do you want a task board
 - **Every active task gets a status**, so you can tell at a glance whether it is stuck, finished, or waiting on something else:
   - ▶ **Working**: one of the task's worker tabs is busy (herdr `working`). The worker's current activity is shown in one line.
   - ✓ **Done**: the worker is idle and a handoff or result file (`.orch/handoff/`, `.orch/verify/results/`, `.orch/review/`) was committed after the stage was last set. It's waiting for the conductor to pick it up. This doesn't rely on a "DONE" commit title.
-  - ⏸ **Waiting**: the stage is `대기 — <reason>` (waiting), the BACKLOG line says it runs after another task, or a verify-law role of the same task (such as the tester) is working. Task IDs mentioned in the reason are shown.
+  - ⏸ **Waiting**: the stage is `waiting — <reason>` (or `대기 — <reason>`), the BACKLOG line says it runs after another task (`after T3` or `T3 뒤`), or a verify-law role of the same task (such as the tester) is working. Task IDs mentioned in the reason are shown.
   - ⚠ **Possibly stuck**: the worker is idle with no handoff, is stuck on a permission prompt, has shown the same screen for 15 minutes while "working" (`BOARD_FROZEN_MIN`), or there is no tab and no handoff.
   - Each task also shows a stage bar (develop → tester → verify → merge), time spent in the current stage, and when it last committed.
 
 **It updates itself.**
 - Launching a worker marks the task "developing", launching a reviewer marks it "verifier review", merging marks it "merged", and the board is regenerated each time.
-- Other stages (fixing, tester check, waiting with a reason) are recorded by the conductor, e.g. `orch.sh stage T1 "수정 중"` ("fixing"). Stage names are fixed Korean strings: `개발 중` (developing), `수정 중` (fixing), `테스터 확인` (tester check), `검증자 검토` (verifier review), `대기 — <reason>` (waiting), `합침` (merged). Write the reason with waiting stages (e.g. `대기 — T3 병합 뒤`, "after T3 merges") so the board can show what the task is waiting for.
+- Other stages (fixing, tester check, waiting with a reason) are recorded by the conductor, e.g. `orch.sh stage T1 fixing`. A stage starts with one of: `developing`, `fixing`, `tester check`, `verifier review`, `waiting — <reason>` (or `waiting: <reason>`), `merged`. The Korean names work too and can be mixed with English ones: `개발 중`, `수정 중`, `테스터 확인`, `검증자 검토`, `대기 — <까닭>`, `합침`. The stages recorded automatically follow your output language (`ORCH_LANG`). Write the reason with waiting stages (e.g. `waiting — after T3 merges`) so the board can show what the task is waiting for.
 - On macOS (launchd) and Linux (crontab) the board is rebuilt every 2 minutes, and the page auto-refreshes every 2 minutes. On Windows it is rebuilt only when a stage changes.
 
 ```bash
 .orch/bin/orch.sh board            # current state (on / off / undecided)
 .orch/bin/orch.sh board init       # enable, build, schedule refresh, print the URL
 .orch/bin/orch.sh board off        # disable and unschedule (won't ask again)
-.orch/bin/orch.sh stage T1 "테스터 확인" "opus xhigh"   # tester check, by opus xhigh
+.orch/bin/orch.sh stage T1 "tester check" "opus xhigh"   # or "테스터 확인"
 ```
 
 **Serving it on the web (optional).**
@@ -275,7 +305,7 @@ If you legitimately use more than one Claude account on the same machine (say, a
 ```bash
 mkdir -p ~/.claude-accounts/work
 CLAUDE_CONFIG_DIR=~/.claude-accounts/work claude     # then /login inside
-~/.claude/skills/herdr-orchestrate/bin/orch.sh usage refresh
+bash $S/bin/orch.sh usage refresh                     # $S = skill folder (see Usage)
 ```
 
 The pool switches on automatically as soon as at least one logged-in account exists under `~/.claude-accounts/` (`ORCH_POOL=auto`). Once on:
@@ -283,9 +313,20 @@ The pool switches on automatically as soon as at least one logged-in account exi
 - On accounts with Fable quota left, part of the weekly budget is held back for Fable tasks (`ORCH_FABLE_RESERVE`, default 70%).
 - When an account hits a limit, it is benched until its reset time and the worker resumes on another account.
 - `ORCH_ACCOUNT=<name>` in a project config pins that project to one account; workers and reviewers then run only there and never move to another account (a Fable limit falls back to Opus on the same account; other limits wait for the reset). `ORCH_POOL=0` turns the pool off. Change the accounts folder with `ORCH_ACCOUNTS_DIR`.
-- Status line (optional): `python3 ~/.claude/skills/herdr-orchestrate/bin/install_statusline.py` registers a usage status line in every account's settings (existing values are backed up).
+- Status line (optional): `python3 $S/bin/install_statusline.py` registers a usage status line in every account's settings (existing values are backed up).
 
 ## Uninstall
+
+Plugin: in Claude Code open `/plugin` and remove it from the **Installed** tab, or from a terminal:
+
+```bash
+claude plugin uninstall herdr-orchestrate-kit@herdr-orchestrate-kit
+claude plugin marketplace remove herdr-orchestrate-kit     # optional: also forget the marketplace
+```
+
+Before that, run `.orch/bin/orch.sh board off` in each project that uses the task board, so its periodic refresh is unscheduled. The plugin leaves your settings and account-pool state; to remove them too: `rm -rf ~/.config/herdr-orchestrate ~/.claude/orch-state ~/.claude/orch-probe`.
+
+Manual install:
 
 ```bash
 ./uninstall.sh            # move both skills and /herdr-config to ~/.claude/skill-backups/, unschedule board refresh
@@ -297,10 +338,13 @@ herdr itself is left installed (`brew uninstall herdr`, or delete `~/.local/bin/
 ## Files
 
 ```
-install.sh / uninstall.sh
+.claude-plugin/
+  plugin.json                 Claude Code plugin manifest
+  marketplace.json            single-plugin marketplace (/plugin marketplace add kjy7097/herdr-orchestrate-kit)
+install.sh / uninstall.sh     manual install into ~/.claude/skills and ~/.claude/commands / uninstall
 docs/video/                   intro video (mp4) and key frames
 video/                        intro video source (HyperFrames project)
-commands/herdr-config.md      /herdr-config slash command (toggle review and verify-law)
+commands/herdr-config.md      /herdr-config slash command (review, verify-law, output language)
 skills/herdr-orchestrate/
   SKILL.md                    conductor playbook
   config.sh                   defaults: model IDs, allocation table, optional features
@@ -311,7 +355,7 @@ skills/herdr-orchestrate/
   bin/usage_probe.py          per-account usage reader (/usage screen, fallback when the API fails)
   bin/statusline.py           status line (optional)
   bin/install_statusline.py   status line installer (optional)
-  templates/                  project .orch/ scaffold (config.sh, shim, WORKER.md, folder-trust registration)
+  templates/                  project .orch/ scaffold (config.sh, shim, WORKER.md / WORKER.en.md, folder-trust registration)
 skills/verify-law/
   SKILL.md                    verify-law playbook
   templates/                  .orch/verify/README.md and per-role brief templates

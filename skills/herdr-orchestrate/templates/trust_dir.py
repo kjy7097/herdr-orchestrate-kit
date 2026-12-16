@@ -49,7 +49,10 @@ def main(paths):
         except OSError:
             pass
         os.replace(tmp, cfg)
-        print("%s: 신뢰 +%d" % (cfg, added))
+        en = (os.environ.get("ORCH_LANG") or "").lower() == "en" or (
+            (os.environ.get("ORCH_LANG") or "auto").lower() not in ("ko", "en")
+            and not (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "").lower().startswith("ko"))
+        print(("%s: trusted +%d" if en else "%s: 신뢰 +%d") % (cfg, added))
 
 
 if __name__ == "__main__":

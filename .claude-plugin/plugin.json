@@ -1,0 +1,21 @@
+{
+  "name": "herdr-orchestrate-kit",
+  "version": "1.5.0",
+  "description": "Conduct several Claude Code workers in parallel with Herdr: split an approved plan into tasks, pick a model and effort per task, spread workers across the Claude accounts you already use, then hand off, review and merge. Includes the verify-law skill (independent verifier, critic and tester sessions) and the /herdr-config command.",
+  "author": {
+    "name": "Jaeyoung Kim"
+  },
+  "homepage": "https://github.com/kjy7097/herdr-orchestrate-kit",
+  "repository": "https://github.com/kjy7097/herdr-orchestrate-kit",
+  "license": "MIT",
+  "keywords": [
+    "herdr",
+    "orchestration",
+    "multi-agent",
+    "parallel",
+    "worktree",
+    "code-review",
+    "verification",
+    "skills"
+  ]
+}

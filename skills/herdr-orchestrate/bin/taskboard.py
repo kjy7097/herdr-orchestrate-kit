@@ -33,19 +33,56 @@ TITLE = os.environ.get("BOARD_TITLE") or ROOT.name
 INTERVAL = int(os.environ.get("BOARD_INTERVAL") or 120)
 ORCH = ROOT / ".orch"
 
-# 단계 → (모양, 칸). 모양과 글로 구분한다(색은 거들 뿐).
+
+def _lang():
+    """ORCH_LANG(ko|en|auto). orch.sh가 판정한 값을 넘긴다. auto면 LC_ALL → LC_MESSAGES → LANG가 ko로 시작하면 ko."""
+    v = (os.environ.get("ORCH_LANG") or "auto").strip().lower()
+    if v in ("ko", "en"):
+        return v
+    loc = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
+    return "ko" if loc.lower().startswith("ko") else "en"
+
+
+LANG = _lang()
+
+
+def tr(ko, en):
+    return en if LANG == "en" else ko
+
+
+# 단계 → (모양, 칸). 모양과 글로 구분한다(색은 거들 뿐). 한국어·영어 단계 이름을 모두 알아본다(소문자로 견준다).
 STAGES = [
-    ("수정", "●", "dev"), ("개발", "●", "dev"),
-    ("테스터", "◆", "check"), ("검증", "■", "check"), ("검토", "■", "check"),
-    ("대기", "○", "wait"), ("합침", "✓", "done"),
+    ("수정", "●", "dev"), ("fix", "●", "dev"), ("개발", "●", "dev"), ("develop", "●", "dev"),
+    ("테스터", "◆", "check"), ("tester", "◆", "check"),
+    ("검증", "■", "check"), ("verif", "■", "check"), ("검토", "■", "check"), ("review", "■", "check"),
+    ("대기", "○", "wait"), ("waiting", "○", "wait"),
+    ("합침", "✓", "done"), ("merged", "✓", "done"), ("landed", "✓", "done"),
 ]
+WAIT_WORDS = ("대기", "waiting")   # 단계가 이 말로 시작하면 기다림
+
+
+def stage_head(text):
+    """단계 글의 앞머리(' — '·':' 앞). 뒤의 까닭·메모에 든 말이 칸을 바꾸지 않게 앞머리로 먼저 판정한다."""
+    return re.split(r"\s+[—–-]\s+|:", text, 1)[0].lower()
 
 
 def stage_of(text):
-    for key, mark, col in STAGES:
-        if key in text:
-            return mark, col
+    if is_wait(text):   # 대기가 먼저: "waiting — after T2 review", "대기 — T4 review 뒤"는 ○ 대기
+        return "○", "wait"
+    for t in (stage_head(text), text.lower()):   # "테스터 확인 — T2 fix 뒤"는 ◆ 테스터
+        for key, mark, col in STAGES:
+            if key in t:
+                return mark, col
     return "●", "dev"
+
+
+def is_wait(stage):
+    return stage.lower().startswith(WAIT_WORDS)
+
+
+def plain_wait(stage):
+    """까닭 없이 '대기'·'waiting'만 적힌 단계."""
+    return stage.strip().lower() in WAIT_WORDS
 
 
 def sh(args, cwd=ROOT, timeout=20):
@@ -82,8 +119,8 @@ def tasks():
         txt = read(p)
         first = next((l for l in txt.splitlines() if l.strip()), "")
         t = re.sub(r"^#+\s*", "", first)
-        t = re.sub(r"^(과제\s*)?" + re.escape(tid) + r"\s*[—:\-–]?\s*", "", t)
-        m = re.search(r"배분\s*[:：]\s*([a-z]+:\d[^\s]*)", txt) or re.search(r"\(((?:code|doc|ppt|research|sec):\d[^)\s]*)[^)]*\)\s*$", t)
+        t = re.sub(r"^((과제|[Tt]ask)\s*)?" + re.escape(tid) + r"\s*[—:\-–]?\s*", "", t)
+        m = re.search(r"(?:배분|Allocation)\s*[:：]\s*\**\s*`?([a-z]+:\d[^\s`]*)", txt) or re.search(r"\(((?:code|doc|ppt|research|sec):\d[^)\s]*)[^)]*\)\s*$", t)
         t = re.sub(r"\s*\((code|doc|ppt|research|sec|review):\d[^)]*\)\s*$", "", t).strip()
         out[tid] = {"title": t or tid, "alloc": m.group(1) if m else ""}
     return out
@@ -125,12 +162,12 @@ def guess_stage(tid, wt):
     """지휘자가 단계를 적지 않았을 때 커밋으로 짐작한다."""
     subj = sh(["git", "log", "-1", "--format=%s", BASE + "..HEAD"], cwd=wt).strip()
     if not subj:
-        return "개발 중", "아직 커밋 없음"
+        return tr("개발 중", "developing"), tr("아직 커밋 없음", "no commits yet")
     if re.search(r"^review: " + re.escape(tid) + r"\b", subj):
-        return "검증자 검토 끝 → 병합 판단", subj
+        return tr("검증자 검토 끝 → 병합 판단", "verifier review done → merge decision"), subj
     if re.search(r"DONE " + re.escape(tid) + r"\b", subj):
-        return "개발 끝 → 검토 대기", subj
-    return "개발 중", subj
+        return tr("개발 끝 → 검토 대기", "development done → awaiting review"), subj
+    return tr("개발 중", "developing"), subj
 
 
 def models():
@@ -152,9 +189,10 @@ SESSION = os.environ.get("SESSION") or ""
 FROZEN_MIN = int(os.environ.get("BOARD_FROZEN_MIN") or 15)   # 일하는 중인데 화면이 이만큼 그대로면 멈춤 의심
 STATE_FILE = ORCH / "status" / ".board_state.json"           # 탭 화면 지문(멈춤 판정용). status/는 저장소에 안 들어간다
 HANDOFF = [".orch/handoff/{t}.md", ".orch/verify/results/{t}.md", ".orch/review/{t}.md"]
-LADDER = ["개발", "테스터", "검증", "합침"]
+LADDER = tr(["개발", "테스터", "검증", "합침"], ["develop", "tester", "verify", "merge"])
 STATE_MARK = {"run": "▶", "done": "✓", "wait": "⏸", "stall": "⚠", "unknown": "?"}
-STATE_NAME = {"run": "일하는 중", "done": "끝남", "wait": "기다림", "stall": "멈춤 의심", "unknown": "알 수 없음"}
+STATE_NAME = tr({"run": "일하는 중", "done": "끝남", "wait": "기다림", "stall": "멈춤 의심", "unknown": "알 수 없음"},
+                {"run": "Working", "done": "Done", "wait": "Waiting", "stall": "Possibly stuck", "unknown": "Unknown"})
 
 
 def normpath(p):
@@ -200,7 +238,7 @@ def pane_screen(pid):
     keep = [x.strip() for x in act.split(" · ") if x.strip() and not re.match(
         r"^((\d+h\s*)?(\d+m\s*)?\d+s|[↓↑]\s*[\d.,]+k?\s*tokens|thinking.*|esc to.*)$", x.strip())]
     el = re.search(r"\b((?:\d+h\s*)?(?:\d+m\s*)?\d+s)\b", act)
-    act = (" · ".join(keep) or ("생각 중" if act else "")) + (" (%s째)" % el.group(1) if el else "")
+    act = (" · ".join(keep) or (tr("생각 중", "thinking") if act else "")) + (tr(" (%s째)", " (%s)") % el.group(1) if el else "")
     return act, (hashlib.md5(txt.encode("utf-8")).hexdigest() if txt else "")
 
 
@@ -231,22 +269,29 @@ def ago(t):
     if not t:
         return ""
     m = int((time.time() - t) // 60)
-    return "%d분" % m if m < 60 else "%d시간 %d분" % (m // 60, m % 60) if m < 1440 else "%d일" % (m // 1440)
+    if m < 60:
+        return tr("%d분", "%dm") % m
+    if m < 1440:
+        return tr("%d시간 %d분", "%dh %dm") % (m // 60, m % 60)
+    return tr("%d일", "%dd") % (m // 1440)
 
 
 def ladder_pos(stage):
-    for i, keys in ((1, ("테스터",)), (2, ("검증", "검토")), (3, ("합침",))):
-        if any(k in stage for k in keys):
-            return i
+    steps = ((0, ("수정", "fix", "개발", "develop")), (1, ("테스터", "tester")),
+             (2, ("검증", "검토", "verif", "review")), (3, ("합침", "merged", "landed")))
+    for s in (stage_head(stage), stage.lower()):   # 앞머리 먼저: "수정 중 — review 반영"은 0(개발)
+        for i, keys in steps:
+            if any(k in s for k in keys):
+                return i
     return 0
 
 
 def backlog_waits(tids):
-    """BACKLOG 줄에 '…뒤'가 있으면 그 줄의 과제는 다른 것을 기다리는 중."""
+    """BACKLOG 줄에 '…뒤'(영어 'after …')가 있으면 그 줄의 과제는 다른 것을 기다리는 중."""
     out = {}
     for g in backlog():
         for row in g["rows"]:
-            if "뒤" not in row:
+            if "뒤" not in row and not re.search(r"\bafter\b", row, re.I):
                 continue
             for t in tids:
                 if re.search(r"(?<![\w-])" + re.escape(t) + r"(?![\w-])", row.split(" — ")[0]):
@@ -282,7 +327,7 @@ def classify(active, W):
         blocked = [p for p in ps if p.get("agent_status") == "blocked"]
         role_busy = [x for x in roles.get(tid, []) if any(p.get("agent_status") == "working" for p in (P or {}).get(x, []))]
         bstg = stages.get(base, read(sf).split("\t")[1] if base and len(read(sf).split("\t")) > 1 else "") if base else ""
-        wait_txt = stg if stg.startswith("대기") else bstg if bstg.startswith("대기") else waits.get(tid, "")
+        wait_txt = stg if is_wait(stg) else bstg if is_wait(bstg) else waits.get(tid, "")
         r = {"pos": ladder_pos(stg), "since": ago(stage_t or last_t), "last": ago(last_t)}
         if working:
             acts, frozen = [], False
@@ -294,26 +339,28 @@ def classify(active, W):
                 frozen = frozen or bool(fp and now - first >= FROZEN_MIN * 60)
                 if act:
                     acts.append(act)
-            r.update(state="stall", why="일꾼 화면이 %d분 넘게 그대로" % FROZEN_MIN) if frozen else \
-                r.update(state="run", why=" / ".join(acts)[:120] or "일꾼 작업 중")
+            r.update(state="stall", why=tr("일꾼 화면이 %d분 넘게 그대로", "worker screen unchanged for over %d min") % FROZEN_MIN) if frozen else \
+                r.update(state="run", why=" / ".join(acts)[:120] or tr("일꾼 작업 중", "worker busy"))
         elif blocked:
-            r.update(state="stall", why="일꾼이 허락·입력을 기다림 — 탭을 확인")
+            r.update(state="stall", why=tr("일꾼이 허락·입력을 기다림 — 탭을 확인", "worker is waiting for permission or input — check its tab"))
         elif role_busy:
-            r.update(state="wait", why="%s 일하는 중 — 테스터·검증 차례" % " · ".join(role_busy))
+            r.update(state="wait", why=tr("%s 일하는 중 — 테스터·검증 차례", "%s working — tester/verifier's turn") % " · ".join(role_busy))
         elif wait_txt:
             on = sorted(set(re.findall(r"(?<![\w-])[A-Z]+\d+[A-Z]?\b", wait_txt)) - {tid})
-            body = re.sub(r"^대기\s*[—-]?\s*", "", wait_txt).strip() or "까닭 안 적힘"
-            why = (" · ".join(on) + " 기다림 — " if on else "") + body
-            r.update(state="wait", why=why + (" · 인계 커밋됨(%s 전)" % ago(hand_t) if hand_t else ""))
+            body = re.sub(r"^(대기|waiting)\s*[—:\-–]?\s*", "", wait_txt, flags=re.I).strip() or tr("까닭 안 적힘", "no reason given")
+            why = (" · ".join(on) + tr(" 기다림 — ", " pending — ") if on else "") + body
+            r.update(state="wait", why=why + (tr(" · 인계 커밋됨(%s 전)", " · handoff committed (%s ago)") % ago(hand_t) if hand_t else ""))
         elif hand_t and hand_t >= stage_t:
-            what = "검토 끝" if ("검증" in stg or "검토" in stg) else "테스터 결과 나옴" if "테스터" in stg else "인계 커밋됨"
-            r.update(state="done", why="%s %s 전 · 지휘자 확인 기다림" % (what, ago(hand_t)))
+            sl = stg.lower()
+            what = tr("검토 끝", "review done") if any(k in sl for k in ("검증", "검토", "verif", "review")) else \
+                tr("테스터 결과 나옴", "tester result in") if ("테스터" in sl or "tester" in sl) else tr("인계 커밋됨", "handoff committed")
+            r.update(state="done", why=tr("%s %s 전 · 지휘자 확인 기다림", "%s %s ago · waiting for the conductor") % (what, ago(hand_t)))
         elif P is None:
-            r.update(state="unknown", why="herdr 상태를 못 읽음(서버가 꺼졌거나 다른 기기)")
+            r.update(state="unknown", why=tr("herdr 상태를 못 읽음(서버가 꺼졌거나 다른 기기)", "can't read herdr status (server down or another machine)"))
         elif ps:
-            r.update(state="stall", why="일꾼은 쉬는데 인계 커밋이 없음" + (" · 마지막 커밋 %s 전" % ago(last_t) if last_t else ""))
+            r.update(state="stall", why=tr("일꾼은 쉬는데 인계 커밋이 없음", "worker is idle but no handoff is committed") + (tr(" · 마지막 커밋 %s 전", " · last commit %s ago") % ago(last_t) if last_t else ""))
         else:
-            r.update(state="stall", why="일꾼 탭이 없고 인계 커밋도 없음")
+            r.update(state="stall", why=tr("일꾼 탭이 없고 인계 커밋도 없음", "no worker tab and no handoff commit"))
         res[tid] = r
     try:
         STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -342,7 +389,7 @@ def state_summary(S):
         cnt[r["state"]] = cnt.get(r["state"], 0) + 1
     order = ["run", "done", "wait", "stall", "unknown"]
     return "<div class='sums'>%s</div>" % "".join(
-        "<span class='sb %s'>%s %s <b>%d</b></span>" % (k, STATE_MARK[k], "끝남 · 확인 기다림" if k == "done" else STATE_NAME[k], cnt[k])
+        "<span class='sb %s'>%s %s <b>%d</b></span>" % (k, STATE_MARK[k], tr("끝남 · 확인 기다림", "Done · awaiting check") if k == "done" else STATE_NAME[k], cnt[k])
         for k in order if cnt.get(k))
 
 
@@ -363,7 +410,8 @@ def pool_rows():
     txt = sh([sys.executable, os.environ["POOL_PY"], "show"], timeout=40)
     rows = []
     for line in txt.splitlines()[1:]:
-        m = re.match(r"\s*(\S+)\s+5시간\s+(\d+)%.*?주간\s+(\d+)%.*?Fable\s+(\d+)%.*?도는 일꾼 (\d+)", line)
+        # pool.py show 줄(한국어·영어 둘 다): "<계정> 5시간 N% 주간 N%(…) Fable N%(…) 도는 일꾼 N" / "<acct> 5h N% week N% (…) Fable N% (…) workers N"
+        m = re.match(r"\s*(\S+)\s+(?:5시간|5h)\s+(\d+)%.*?(?:주간|week)\s+(\d+)%.*?Fable\s+(\d+)%.*?(?:도는 일꾼|workers) (\d+)", line)
         if m:
             rows.append(m.groups())
     return rows
@@ -418,7 +466,7 @@ def build():
     W = worktrees()
     MO = models()
     for tid in list(W) + list(M):
-        T.setdefault(tid, {"title": "(지시서 없음)", "alloc": ""})
+        T.setdefault(tid, {"title": tr("(지시서 없음)", "(no brief)"), "alloc": ""})
 
     active, waiting, done = [], [], []
     for tid in sorted(T, key=natkey):
@@ -428,20 +476,21 @@ def build():
             continue
         if tid in W:
             if st:
-                stage, detail = st["stage"], ((st["who"] + " · ") if st["who"] else "") + "단계 적음 " + st["when"]
+                stage, detail = st["stage"], ((st["who"] + " · ") if st["who"] else "") + tr("단계 적음 ", "stage set ") + st["when"]
             else:
                 stage, detail = guess_stage(tid, W[tid])
             if not st or not st["who"]:
                 detail = (MO.get(tid, "") + " · " if MO.get(tid) else "") + detail
             active.append((tid, stage, detail))
         else:
-            waiting.append((tid, st["stage"] if st else "대기"))
+            waiting.append((tid, st["stage"] if st else tr("대기", "waiting")))
 
     now = time.strftime("%Y-%m-%d %H:%M")
     n_done, n_act, n_wait = len(done), len(active), len(waiting)
     denom = n_done + n_act + n_wait
     pct = int(round(100.0 * n_done / denom)) if denom else 0
-    tiles = [("완료", n_done, "%s에 합침" % BASE), ("진행 중", n_act, "개발 · 검토"), ("대기", n_wait, "지시서만 있음"), ("진척", "%d%%" % pct, "")]
+    tiles = [(tr("완료", "Done"), n_done, tr("%s에 합침", "merged into %s") % BASE), (tr("진행 중", "In progress"), n_act, tr("개발 · 검토", "develop · review")),
+             (tr("대기", "Waiting"), n_wait, tr("지시서만 있음", "brief only")), (tr("진척", "Progress"), "%d%%" % pct, "")]
     th = "".join("<div class='tile'><div class='tv'>%s</div><div class='tl'>%s</div><div class='legend'>%s</div></div>" % (v, esc(l), esc(s)) for l, v, s in tiles)
 
     def card(tid, cls="", extra=""):
@@ -450,7 +499,7 @@ def build():
     recent = sorted(done, key=lambda t: (M.get(t, ""), natkey(t)), reverse=True)
     cols = {"wait": [], "dev": [], "check": [], "done": []}
     for tid, stg in waiting:
-        cols["wait"].append(card(tid, "wait", " <span class='cnt'>○ %s</span>" % esc(stg) if stg != "대기" else ""))
+        cols["wait"].append(card(tid, "wait", " <span class='cnt'>○ %s</span>" % esc(stg) if not plain_wait(stg) else ""))
     S = classify(active, W)
     for tid, stg, _ in active:
         mark, col = stage_of(stg)
@@ -459,48 +508,63 @@ def build():
                 badge(S[tid]["state"]), esc(tid), esc(T[tid]["title"][:70]), mark, esc(stg)))
     for tid in recent[:10]:
         cols["done"].append(card(tid, "done", " <span class='cnt'>✓ %s</span>" % esc(M.get(tid, ""))))
-    heads = [("○ 대기", "wait", n_wait), ("● 개발 · 수정", "dev", None), ("◆■ 테스트 · 검토", "check", None), ("✓ 최근 합침", "done", n_done)]
+    heads = [(tr("○ 대기", "○ Waiting"), "wait", n_wait), (tr("● 개발 · 수정", "● Developing · fixing"), "dev", None),
+             (tr("◆■ 테스트 · 검토", "◆■ Testing · review"), "check", None), (tr("✓ 최근 합침", "✓ Recently merged"), "done", n_done)]
     kb = "".join("<div class='kcol'><div class='kh'>%s <span class='cnt'>%d</span></div>%s</div>" % (
-        h, c if c is not None else len(cols[k]), "".join(cols[k]) or "<div class='legend'>없음</div>") for h, k, c in heads)
+        h, c if c is not None else len(cols[k]), "".join(cols[k]) or "<div class='legend'>%s</div>" % tr("없음", "none")) for h, k, c in heads)
 
     sorder = {"stall": 0, "done": 1, "run": 2, "wait": 3, "unknown": 4}
     act_rows = "".join(
-        "<tr class='row %s'><td class='id'>%s</td><td>%s<div class='why'>%s</div><div class='ttl'>%s</div></td>"
-        "<td class='st'>%s %s%s<div class='det'>이 단계 %s째%s</div></td><td class='d'>%s</td><td class='det'>%s</td></tr>" % (
+        ("<tr class='row %s'><td class='id'>%s</td><td>%s<div class='why'>%s</div><div class='ttl'>%s</div></td>"
+        "<td class='st'>%s %s%s<div class='det'>" + tr("이 단계 %s째%s", "%s in this stage%s") + "</div></td><td class='d'>%s</td><td class='det'>%s</td></tr>") % (
             S[t]["state"], esc(t), badge(S[t]["state"]), esc(S[t]["why"]), esc(T[t]["title"]),
             stage_of(s)[0], esc(s), ladder_html(S[t]), esc(S[t]["since"] or "-"),
-            (" · 마지막 커밋 %s 전" % esc(S[t]["last"])) if S[t]["last"] else "", esc(T[t]["alloc"]), esc(d[:110]))
+            (tr(" · 마지막 커밋 %s 전", " · last commit %s ago") % esc(S[t]["last"])) if S[t]["last"] else "", esc(T[t]["alloc"]), esc(d[:110]))
         for t, s, d in sorted(active, key=lambda a: (sorder.get(S[a[0]]["state"], 4), {"dev": 0, "check": 1}.get(stage_of(a[1])[1], 2), natkey(a[0]))))
     done_rows = "".join("<tr><td class='id'>%s</td><td>%s</td><td class='d'>%s</td></tr>" % (esc(t), esc(T[t]["title"]), esc(M.get(t, ""))) for t in recent[:30])
-    wait_rows = "".join("<li><span class='id'>%s</span> %s%s</li>" % (esc(t), esc(T[t]["title"]), "" if s == "대기" else " — " + esc(s)) for t, s in waiting)
+    wait_rows = "".join("<li><span class='id'>%s</span> %s%s</li>" % (esc(t), esc(T[t]["title"]), "" if plain_wait(s) else " — " + esc(s)) for t, s in waiting)
 
     blk = ""
     for g in backlog():
         blk += "<h3>%s <span class='cnt'>%d</span></h3><ul>%s</ul>" % (esc(g["name"]), len(g["rows"]), "".join("<li>%s</li>" % esc(r) for r in g["rows"]))
     pool = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class='d'>%s</td></tr>" % (esc(a), bar(s5), bar(wk), bar(fb), w) for a, s5, wk, fb, w in pool_rows())
 
-    out = ["<!doctype html><html lang='ko'><head><meta charset='utf-8'>",
+    out = ["<!doctype html><html lang='%s'><head><meta charset='utf-8'>" % LANG,
            "<meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='refresh' content='%d'>" % INTERVAL,
-           "<title>%s 과제 현황</title><style>%s</style></head><body>" % (esc(TITLE), CSS),
-           "<h1>%s — 과제 현황</h1>" % esc(TITLE),
-           "<div class='sub0'>갱신 %s · %d초마다 새로 고침 · 병합 브랜치 %s</div>" % (now, INTERVAL, esc(BASE)),
+           tr("<title>%s 과제 현황</title>", "<title>%s task board</title>") % esc(TITLE) + "<style>%s</style></head><body>" % CSS,
+           tr("<h1>%s — 과제 현황</h1>", "<h1>%s — task board</h1>") % esc(TITLE),
+           tr("<div class='sub0'>갱신 %s · %d초마다 새로 고침 · 병합 브랜치 %s</div>",
+              "<div class='sub0'>updated %s · refreshes every %ds · merge branch %s</div>") % (now, INTERVAL, esc(BASE)),
            "<div class='tiles'>%s</div>" % th,
-           "<div class='prog' role='img' aria-label='진척 %d%%'><div class='pf' style='width:%d%%'></div></div>" % (pct, pct),
-           "<div class='legend'>진척 %d%% = 완료 %d ÷ (완료 + 진행 중 %d + 대기 %d)</div>" % (pct, n_done, n_act, n_wait),
-           "<h2>한눈에</h2>%s<div class='kanban'>%s</div>" % (state_summary(S), kb),
-           "<h2>진행 중 자세히 (%d)</h2>%s<div class='card'><table class='act'><tr><th>과제</th><th>상태 · 내용</th><th>단계</th><th>배분</th><th>누가 · 마지막 기록</th></tr>%s</table>" % (
-               n_act, state_summary(S), act_rows or "<tr><td colspan=5>없음</td></tr>"),
-           "<div class='legend'>상태: ▶ 일하는 중(일꾼 탭이 바쁨) · ✓ 끝남(일꾼이 쉬고 인계·결과 파일이 커밋됨 — 지휘자 확인 기다림) · "
-           "⏸ 기다림(단계가 '대기 — 까닭'이거나 BACKLOG에 '…뒤') · ⚠ 멈춤 의심(일꾼이 쉬는데 인계 없음, 허락 대기, 화면 %d분째 그대로). "
-           "막대 = 개발 → 테스터 → 검증 → 합침 중 지금 칸.</div>" % FROZEN_MIN,
-           "<div class='legend'>● 개발 · 수정 &nbsp; ◆ 테스터 &nbsp; ■ 검증자 · 리뷰어 &nbsp; ○ 대기 &nbsp; ✓ 합침 — 순서: 개발 → (테스트 · 검토) → 불합격이면 수정 → 합침</div></div>"]
+           tr("<div class='prog' role='img' aria-label='진척 %d%%'>", "<div class='prog' role='img' aria-label='progress %d%%'>") % pct
+           + "<div class='pf' style='width:%d%%'></div></div>" % pct,
+           tr("<div class='legend'>진척 %d%% = 완료 %d ÷ (완료 + 진행 중 %d + 대기 %d)</div>",
+              "<div class='legend'>progress %d%% = done %d ÷ (done + in progress %d + waiting %d)</div>") % (pct, n_done, n_act, n_wait),
+           tr("<h2>한눈에</h2>", "<h2>At a glance</h2>") + "%s<div class='kanban'>%s</div>" % (state_summary(S), kb),
+           tr("<h2>진행 중 자세히 (%d)</h2>", "<h2>In progress, in detail (%d)</h2>") % n_act
+           + "%s<div class='card'><table class='act'><tr>%s</tr>%s</table>" % (
+               state_summary(S), "".join("<th>%s</th>" % h for h in tr(["과제", "상태 · 내용", "단계", "배분", "누가 · 마지막 기록"],
+                                                                      ["Task", "Status · details", "Stage", "Allocation", "Who · last record"])),
+               act_rows or "<tr><td colspan=5>%s</td></tr>" % tr("없음", "none")),
+           tr("<div class='legend'>상태: ▶ 일하는 중(일꾼 탭이 바쁨) · ✓ 끝남(일꾼이 쉬고 인계·결과 파일이 커밋됨 — 지휘자 확인 기다림) · "
+              "⏸ 기다림(단계가 '대기 — 까닭'이거나 BACKLOG에 '…뒤') · ⚠ 멈춤 의심(일꾼이 쉬는데 인계 없음, 허락 대기, 화면 %d분째 그대로). "
+              "막대 = 개발 → 테스터 → 검증 → 합침 중 지금 칸.</div>",
+              "<div class='legend'>Status: ▶ Working (a worker tab is busy) · ✓ Done (the worker is idle and a handoff/result file is committed — waiting for the conductor) · "
+              "⏸ Waiting (the stage is 'waiting — reason', or the BACKLOG line says 'after …') · ⚠ Possibly stuck (worker idle with no handoff, waiting for permission, or the same screen for %d min). "
+              "Bar = current step of develop → tester → verify → merge.</div>") % FROZEN_MIN,
+           tr("<div class='legend'>● 개발 · 수정 &nbsp; ◆ 테스터 &nbsp; ■ 검증자 · 리뷰어 &nbsp; ○ 대기 &nbsp; ✓ 합침 — 순서: 개발 → (테스트 · 검토) → 불합격이면 수정 → 합침</div></div>",
+              "<div class='legend'>● developing · fixing &nbsp; ◆ tester &nbsp; ■ verifier · reviewer &nbsp; ○ waiting &nbsp; ✓ merged — order: develop → (test · review) → fix if it fails → merge</div></div>")]
     if wait_rows:
-        out.append("<h2>지시서만 있고 아직 안 한 과제 (%d)</h2><div class='card'><ul>%s</ul></div>" % (n_wait, wait_rows))
-    out.append("<h2>최근 합친 과제</h2><div class='card'><table><tr><th>과제</th><th>내용</th><th>합친 때</th></tr>%s</table></div>" % (done_rows or "<tr><td colspan=3>아직 없음</td></tr>"))
+        out.append(tr("<h2>지시서만 있고 아직 안 한 과제 (%d)</h2>", "<h2>Briefed but not started (%d)</h2>") % n_wait + "<div class='card'><ul>%s</ul></div>" % wait_rows)
+    out.append(tr("<h2>최근 합친 과제</h2>", "<h2>Recently merged</h2>") + "<div class='card'><table><tr>%s</tr>%s</table></div>" % (
+        "".join("<th>%s</th>" % h for h in tr(["과제", "내용", "합친 때"], ["Task", "Title", "Merged"])),
+        done_rows or "<tr><td colspan=3>%s</td></tr>" % tr("아직 없음", "none yet")))
     if blk:
-        out.append("<h2>대기열 (BACKLOG)</h2><div class='card'>%s</div>" % blk)
+        out.append(tr("<h2>대기열 (BACKLOG)</h2>", "<h2>Queue (BACKLOG)</h2>") + "<div class='card'>%s</div>" % blk)
     if pool:
-        out.append("<h2>계정 사용량</h2><div class='card'><table><tr><th>계정</th><th>5시간</th><th>주간</th><th>Fable</th><th>일꾼</th></tr>%s</table><div class='legend'>빗금 · ⚠ = 90%% 넘음</div></div>" % pool)
+        out.append(tr("<h2>계정 사용량</h2>", "<h2>Account usage</h2>") + "<div class='card'><table><tr>%s</tr>%s</table><div class='legend'>%s</div></div>" % (
+            "".join("<th>%s</th>" % h for h in tr(["계정", "5시간", "주간", "Fable", "일꾼"], ["Account", "5-hour", "Weekly", "Fable", "Workers"])),
+            pool, tr("빗금 · ⚠ = 90% 넘음", "hatched · ⚠ = over 90%")))
     out.append("</body></html>")
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -516,4 +580,4 @@ def build():
 
 if __name__ == "__main__":
     p, a, b, c = build()
-    print("현황판: %s (완료 %d · 진행 %d · 대기 %d)" % (p, a, b, c))
+    print(tr("현황판: %s (완료 %d · 진행 %d · 대기 %d)", "task board: %s (done %d · in progress %d · waiting %d)") % (p, a, b, c))

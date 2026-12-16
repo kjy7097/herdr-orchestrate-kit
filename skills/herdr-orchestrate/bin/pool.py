@@ -263,18 +263,38 @@ def mark(acct, kind, until):
         save(c)
 
 
+def _en():
+    """출력 언어: ORCH_LANG(orch.sh가 판정해 넘긴다) → 없거나 auto면 LC_ALL·LC_MESSAGES·LANG."""
+    v = (os.environ.get("ORCH_LANG") or "auto").strip().lower()
+    if v in ("ko", "en"):
+        return v == "en"
+    loc = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
+    return not loc.lower().startswith("ko")
+
+
 def show():
-    c, run = load(), running()
-    print("계정 풀(%s 기준 5시간<%d%% 주간<%d%% Fable<%d%%, Fable 남은 계정은 다른 모델에 주간 %d%%까지)" % (time.strftime("%m-%d %H:%M"), MAX_SESSION, MAX_WEEK, MAX_FABLE, RESERVE))
+    # 줄 형식은 taskboard.py pool_rows가 읽는다(한국어·영어 둘 다). 바꾸면 그쪽 정규식도 같이 고친다.
+    c, run, en = load(), running(), _en()
+    if en:
+        print("account pool (as of %s; caps 5h<%d%% week<%d%% Fable<%d%%; accounts with Fable left give other models up to %d%% of their week)" % (time.strftime("%m-%d %H:%M"), MAX_SESSION, MAX_WEEK, MAX_FABLE, RESERVE))
+    else:
+        print("계정 풀(%s 기준 5시간<%d%% 주간<%d%% Fable<%d%%, Fable 남은 계정은 다른 모델에 주간 %d%%까지)" % (time.strftime("%m-%d %H:%M"), MAX_SESSION, MAX_WEEK, MAX_FABLE, RESERVE))
     for a in accounts():
         u = c.get(a) or {}
         age = int((time.time() - u.get("ts", 0)) / 60) if u.get("ts") else None
         flags = [k for k in ("fable", "all") if flagged(a, k) and (k == "all" or not flagged(a, "all"))]
-        if u.get("ok"):
+        if u.get("ok") and en:
+            print("  %-22s 5h %3d%%  week %3d%% (reset in %3.0fh)  Fable %3d%% (reset in %3.0fh)  workers %d  (%s min ago)%s" % (
+                a, u["session"], u["week"], hours_left(u, "week", 168), u.get("fable", 0), hours_left(u, "fable", 168),
+                run.get(a, 0), age,
+                ("  limit on record: " + ",".join(flags)) if flags else ""))
+        elif u.get("ok"):
             print("  %-22s 5시간 %3d%%  주간 %3d%%(리셋 %3.0f시간 뒤)  Fable %3d%%(리셋 %3.0f시간 뒤)  도는 일꾼 %d  (%s분 전)%s" % (
                 a, u["session"], u["week"], hours_left(u, "week", 168), u.get("fable", 0), hours_left(u, "fable", 168),
                 run.get(a, 0), age,
                 ("  한도 기록: " + ",".join(flags)) if flags else ""))
+        elif en:
+            print("  %-22s read failed: %s%s" % (a, u.get("error", "not read yet"), " (%s min ago)" % age if age is not None else ""))
         else:
             print("  %-22s 읽기 실패: %s%s" % (a, u.get("error", "아직 안 읽음"), " (%s분 전)" % age if age is not None else ""))
 

@@ -7,7 +7,8 @@ description: 검증 법전 — 코드 검증을 역할 넷(검증자·비판자�
 
 근거: 사람이 일일이 검증하면 병목이 생긴다. 복잡도가 올라갈수록 사람이 확인해야 할 것이 너무 많아진다.
 참고: Anthropic "Migrating our Messages API to Rust"(테스트 98% 통과인데 실제 일치 24%, 약해진 단언 100개+) · "How the Claude Code team thinks about verification"("자기를 판정하는 검사를 고칠 수 있으면 그 검사는 깨진 것").
-herdr-orchestrate의 지휘자가 이 스킬을 부른다. 일꾼 띄우기·계정 풀·병합은 herdr-orchestrate(orch.sh) 그대로 쓴다.
+herdr-orchestrate의 지휘자가 이 스킬을 부른다. 일꾼 띄우기·계정 풀·병합은 herdr-orchestrate(프로젝트의 `.orch/bin/orch.sh`) 그대로 쓴다.
+아래 `templates/`는 이 스킬 폴더 `${CLAUDE_SKILL_DIR}`(스킬을 불러올 때 나오는 "Base directory for this skill") 안에 있다. `./install.sh`면 `~/.claude/skills/verify-law`, 플러그인이면 플러그인 캐시 안이다.
 
 ## 역할 넷과 독립 원칙
 - **검증자**: 검증안(무엇이 맞아야 하나 · 방법 · 합격 기준)을 쓰고, 테스터 결과를 검토하고, 불합격을 개발자에게 넘길 fail 파일을 쓴다.
@@ -42,7 +43,7 @@ herdr-orchestrate의 지휘자가 이 스킬을 부른다. 일꾼 띄우기·계
 3. 가능하면 기본 법을 실행하는 한 줄 명령(`tools/verify.sh` 같은 것)을 따로 과제로 만든다 — 글로만 된 법은 테스터마다 다르게 읽는다.
 
 ## 과제마다(지휘자)
-지시서 템플릿 `templates/brief-{verifier,critic,tester,review}.md`의 `<T>`·`<과제 요약>`만 채워 `.orch/tasks/<T>V.md`·`<T>C.md`·`<T>X.md`·`<T>R.md`로 커밋, `orch.sh worker auto` 로 각각 새 탭에 띄운다(배분: 검증자·비판자·검토 `code:4`, 테스터 `code:3`). 검증자/비판자 라운드와 개발자 보완 라운드는 herdr-orchestrate의 "추가 지시 rN" 방식(과제 파일에 덧붙이고 같은 worktree에서 새로 띄움).
+지시서 템플릿 `templates/brief-{verifier,critic,tester,review}.md`의 `<T>`·`<과제 요약>`만 채워 `.orch/tasks/<T>V.md`·`<T>C.md`·`<T>X.md`·`<T>R.md`로 커밋, `.orch/bin/orch.sh worker auto` 로 각각 새 탭에 띄운다(배분: 검증자·비판자·검토 `code:4`, 테스터 `code:3`). 검증자/비판자 라운드와 개발자 보완 라운드는 herdr-orchestrate의 "추가 지시 rN" 방식(과제 파일에 덧붙이고 같은 worktree에서 새로 띄움).
 - 검증안·critic은 검증자 worktree에서 커밋 → 지휘자가 main에 병합. 결과는 개발자 worktree의 `.orch/verify/results/`에 커밋 → 과제 병합 때 함께 main으로.
 - 사용자 보고: 라운드 수, 검사 수(합격/불합격), 새 법 번호, 거짓 경보, 역할별 모델·계정.
 

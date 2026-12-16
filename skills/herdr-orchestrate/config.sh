@@ -51,6 +51,11 @@ ORCH_VERIFY_LAW_CATS=${ORCH_VERIFY_LAW_CATS:-code sec}   # verify-law를 거는 
 # BOARD_URL=""                     # 그 서버 주소(예: https://내-서버:8080) — 판 주소는 $BOARD_URL/<세션명>/
 BOARD_INTERVAL=${BOARD_INTERVAL:-120}   # 주기 갱신·페이지 새로 고침 간격(초). 맥 launchd, 리눅스 crontab
 
+# ---- 출력 언어 -------------------------------------------------------------
+# 사람이 읽는 출력(설치 질문, orch.sh 안내·오류, 현황판, 단계 이름)의 언어. ko | en | auto
+# auto: LC_ALL → LC_MESSAGES → LANG가 ko로 시작하면 ko, 아니면 en. 설치할 때 고르고, 나중에는 /herdr-config lang en 으로 바꾼다.
+ORCH_LANG=${ORCH_LANG:-auto}
+
 # ---- 그 밖 ---------------------------------------------------------------
 ORCH_CODE_MODE=${ORCH_CODE_MODE:-1}        # 1: 코드를 고치는 일꾼에 CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 (안 되는 환경이면 0)
 ORCH_MIN_FREE_GB=${ORCH_MIN_FREE_GB:-3}    # 이 기기 사용 가능 메모리가 이보다 적으면 새 일꾼을 띄우지 않는다(0이면 끔)
