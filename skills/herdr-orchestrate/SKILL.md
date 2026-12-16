@@ -105,7 +105,7 @@ description: Herdr로 여러 Claude 일꾼을 병렬로 돌려 프로젝트를 �
 - 켜는 방식: 일꾼 탭 셸에서만 `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`. `~/.claude/settings.json` env에는 넣지 않는다. 넣으면 원격 제어·Claude in Chrome 같은 기능이 꺼져 지휘 세션까지 영향을 받는다.
 - 첫 실행 때 뜨는 "Code Mode (experimental)" 확인창은 실행기가 Down·Enter로 "Yes"를 고른다. 화면에 `Code Mode (experimental) is on`이 보이면 된 것이다. `isn't available`이 뜨면 실행기가 경고한다. 그런 환경이면 `ORCH_CODE_MODE=0`으로 끈다.
 
-**계정 풀(선택 기능) — 여러 계정을 하나의 사용량처럼 쓴다.**
+**계정 풀(선택 기능) — 정당하게 가진 여러 계정(개인·회사 등) 중 여유 있는 계정을 고른다. 계정마다 약관을 지키고, 회사 프로젝트는 `ORCH_ACCOUNT`로 회사 계정에 묶는다.**
 - 기본값 `ORCH_POOL=auto`: `~/.claude-accounts/`(`ORCH_ACCOUNTS_DIR`) 아래에 로그인된 계정 폴더가 있을 때만 켜진다. 계정이 하나면 풀 없이 지휘 세션 계정(기본 `~/.claude`)으로 돈다. 강제로 켜려면 `1`, 끄려면 `0`.
 - 계정 추가: `mkdir -p ~/.claude-accounts/<이름> && CLAUDE_CONFIG_DIR=~/.claude-accounts/<이름> claude` → `/login`. `ORCH_POOL_EXCLUDE="계정 …"`로 뺄 수 있다.
 - 일꾼·리뷰어를 띄울 때마다 실행기(`bin/pool.py`)가 계정별 사용량(5시간·주간 전체·주간 Fable 사용률과 리셋 시각)을 읽는다. 10분 캐시이고 모델 토큰은 쓰지 않는다.

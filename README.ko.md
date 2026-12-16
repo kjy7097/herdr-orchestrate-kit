@@ -264,15 +264,15 @@ verify-law는 **코딩 과제(`code`, `sec`)에만** 걸린다. 문서·PPT·조
 - 그러면 `board init`이 그 폴더 안에 `<세션명>` 링크를 걸고, 판 주소를 `<BOARD_URL>/<세션명>/`으로 알려 준다.
 - 서버가 없으면 판 파일을 브라우저로 바로 열면 된다. 잠깐 띄워 보려면 `python3 -m http.server -d .orch/board 8080`.
 
-## 선택 기능: 계정 풀
+## 선택 기능: 계정 여러 개(계정 풀)
 
 계정이 하나면 아무것도 안 해도 된다. 일꾼은 기본 `~/.claude` 계정으로 뜬다. 한도에 걸리면 Fable 과제는 Opus xhigh로 이어서 하고, 5시간·주간 전체 한도는 리셋을 기다린다.
 
-Claude 계정이 여러 개면 묶어서 하나의 사용량처럼 쓸 수 있다.
+한 기기에서 Claude 계정을 정당하게 여러 개 쓴다면(예: 개인 계정과 회사·팀 계정), 실행기가 일꾼마다 여유가 있는 계정을 고르고 프로젝트를 한 계정에 묶어 둘 수 있다. 쓸 권한이 있는 계정만 쓰고, 계정마다 약관을 지킨다(예: 회사 프로젝트는 `ORCH_ACCOUNT`로 회사 계정에 묶는다).
 
 ```bash
-mkdir -p ~/.claude-accounts/team2
-CLAUDE_CONFIG_DIR=~/.claude-accounts/team2 claude    # 안에서 /login
+mkdir -p ~/.claude-accounts/work
+CLAUDE_CONFIG_DIR=~/.claude-accounts/work claude     # 안에서 /login
 ~/.claude/skills/herdr-orchestrate/bin/orch.sh usage refresh
 ```
 
@@ -280,7 +280,7 @@ CLAUDE_CONFIG_DIR=~/.claude-accounts/team2 claude    # 안에서 /login
 - 일꾼마다 계정별 5시간·주간·Fable 사용률(`/usage`와 같은 출처, 10분 캐시)을 읽고, 상한(5시간 90%·주간 95%·Fable 95%) 안의 계정 중 **주간 리셋이 가장 빠른 계정부터** 쓴다.
 - Fable이 남은 계정의 주간 몫은 Fable 과제를 위해 남겨 둔다(`ORCH_FABLE_RESERVE`, 기본 70%).
 - 한도에 걸리면 그 계정을 리셋 시각까지 빼고 다른 계정으로 이어서 띄운다.
-- `ORCH_POOL=0`이면 끄고, 프로젝트 config에 `ORCH_ACCOUNT=<이름>`이면 그 프로젝트를 한 계정에 고정한다. 폴더 위치는 `ORCH_ACCOUNTS_DIR`로 바꾼다.
+- 프로젝트 config에 `ORCH_ACCOUNT=<이름>`을 적으면 그 프로젝트를 한 계정에 묶는다. 일꾼과 리뷰어는 그 계정에서만 뜨고 다른 계정으로 옮기지 않는다(Fable 한도면 같은 계정의 Opus로 넘어가고, 그 밖의 한도는 리셋을 기다린다). `ORCH_POOL=0`이면 풀을 끈다. 폴더 위치는 `ORCH_ACCOUNTS_DIR`로 바꾼다.
 - 상태줄(선택): `python3 ~/.claude/skills/herdr-orchestrate/bin/install_statusline.py`로 모든 계정 설정에 사용량 상태줄을 등록한다(기존 값은 백업).
 
 ## 제거

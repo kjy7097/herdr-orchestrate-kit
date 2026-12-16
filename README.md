@@ -266,15 +266,15 @@ When orchestration starts, the conductor first asks: **"Do you want a task board
 - `board init` then links `<session-name>` inside that directory and reports the board URL as `<BOARD_URL>/<session-name>/`.
 - Without a server, just open the board file in a browser. For a quick preview: `python3 -m http.server -d .orch/board 8080`.
 
-## Optional: account pool
+## Optional: several accounts (account pool)
 
 With a single account there is nothing to set up: workers run on the default `~/.claude` account. When a limit is hit, Fable tasks continue on Opus xhigh, and 5-hour or weekly limits wait for the reset.
 
-If you have several Claude accounts, you can pool them and use them as one budget.
+If you legitimately use more than one Claude account on the same machine (say, a personal account and a work or team seat), the runner can choose, for each worker, an account that still has room, and it can keep a project on one account. Use only accounts you're entitled to use, and follow each account's terms (for example, keep work projects on the work account with `ORCH_ACCOUNT`).
 
 ```bash
-mkdir -p ~/.claude-accounts/team2
-CLAUDE_CONFIG_DIR=~/.claude-accounts/team2 claude    # then /login inside
+mkdir -p ~/.claude-accounts/work
+CLAUDE_CONFIG_DIR=~/.claude-accounts/work claude     # then /login inside
 ~/.claude/skills/herdr-orchestrate/bin/orch.sh usage refresh
 ```
 
@@ -282,7 +282,7 @@ The pool switches on automatically as soon as at least one logged-in account exi
 - For each worker, it reads every account's 5-hour, weekly and Fable usage (same source as `/usage`, cached for 10 minutes) and, among accounts under the caps (5-hour 90%, weekly 95%, Fable 95%), **uses the one whose weekly limit resets soonest**.
 - On accounts with Fable quota left, part of the weekly budget is held back for Fable tasks (`ORCH_FABLE_RESERVE`, default 70%).
 - When an account hits a limit, it is benched until its reset time and the worker resumes on another account.
-- `ORCH_POOL=0` turns the pool off; `ORCH_ACCOUNT=<name>` in a project config pins that project to one account. Change the accounts folder with `ORCH_ACCOUNTS_DIR`.
+- `ORCH_ACCOUNT=<name>` in a project config pins that project to one account; workers and reviewers then run only there and never move to another account (a Fable limit falls back to Opus on the same account; other limits wait for the reset). `ORCH_POOL=0` turns the pool off. Change the accounts folder with `ORCH_ACCOUNTS_DIR`.
 - Status line (optional): `python3 ~/.claude/skills/herdr-orchestrate/bin/install_statusline.py` registers a usage status line in every account's settings (existing values are backed up).
 
 ## Uninstall
