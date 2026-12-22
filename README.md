@@ -50,9 +50,9 @@ flowchart TB
     O -->|"pane run / send-text"| H
 
     subgraph H["herdr session (one per project)"]
-        W1["Tab: worker T1<br/>code:4 → Fable high"]
+        W1["Tab: worker T1<br/>code:4 → Opus xhigh"]
         W2["Tab: worker T2<br/>doc:2 → Opus medium"]
-        R1["Tab: reviewer<br/>review → Fable high"]
+        R1["Tab: reviewer<br/>review → Opus xhigh"]
     end
 
     subgraph G["git repository"]
@@ -205,26 +205,26 @@ Follow along from another terminal with `herdr session attach myproj`. To see wh
 
 | Category | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|
-| `code` | Opus medium | Opus high | Opus xhigh | Fable high |
+| `code` | Opus medium | Opus high | Opus xhigh | Opus xhigh |
 | `doc` | Sonnet high | Opus medium | Sonnet xhigh | Opus xhigh |
 | `ppt` | Sonnet medium | Sonnet high | Sonnet xhigh | Opus xhigh |
 | `research` | Sonnet high | Opus medium | Opus high | Opus xhigh |
-| `review` | Fable high | | | |
+| `review` | Opus xhigh | | | |
 | `sec` (security only) | Opus medium | Opus high | Opus xhigh | Mythos high |
 
-Default model IDs: Fable `claude-fable-5-2`, Opus `claude-opus-5-5`, Sonnet `claude-sonnet-5-5`, Mythos `claude-mythos-5-2`.
+Default model IDs: Opus `claude-opus-5-6`, Sonnet `claude-sonnet-5-6`, Mythos `claude-mythos-5-2`. Fable (`claude-fable-5-2`) is not in the default table; it runs only if you assign it to a cell. (The intro video was recorded with the earlier table, where `code:4` and `review` ran on Fable.)
 
 If you don't have access to a model, override it in `~/.config/herdr-orchestrate/config.sh` (see the skill folder's `config.sh` for every option):
 
 ```bash
-MODEL_FABLE=claude-opus-5-5      # use Opus for the Fable tier
-ALLOC_code_4="opus xhigh"        # change a single cell (ALLOC_<category>_<difficulty>, ALLOC_review)
+MODEL_OPUS=claude-opus-5-5       # if you can't access Opus 5.6
+ALLOC_code_4="fable high"        # change a single cell (ALLOC_<category>_<difficulty>, ALLOC_review)
 ORCH_CODE_MODE=0                 # for environments without the experimental code mode
 ```
 
 Settings are read in this order, later ones winning: `skill config.sh → ~/.config/herdr-orchestrate/config.sh → project .orch/config.sh → environment variables`.
 
-**Mythos** is a security-only model available to approved organizations and accounts, so it is off by default (`ORCH_MYTHOS=0`, in which case `sec:4` runs on Fable high). If you have an approved account, set `ORCH_MYTHOS=1`; with the account pool, list the allowed accounts in `ORCH_MYTHOS_EMAILS` or `ORCH_MYTHOS_ACCOUNTS`.
+**Mythos** is a security-only model available to approved organizations and accounts, so it is off by default (`ORCH_MYTHOS=0`, in which case `sec:4` runs on Opus xhigh). If you have an approved account, set `ORCH_MYTHOS=1`; with the account pool, list the allowed accounts in `ORCH_MYTHOS_EMAILS` or `ORCH_MYTHOS_ACCOUNTS`.
 
 ## Turning review and verification on or off
 
@@ -233,7 +233,7 @@ Settings are read in this order, later ones winning: `skill config.sh → ~/.con
 ```
 Output language / 출력 언어 — installer, task board, stage names, orch.sh messages
   1) 한국어 (ko)   2) English (en)   3) auto — follow the locale / 로캘에 따라
-Reviewer — have a separate Fable high reviewer check each task a worker finishes?
+Reviewer — have a separate Opus xhigh reviewer check each task a worker finishes?
   1) Review every task (recommended)   2) Only tasks at difficulty 3+   3) No review
 verify-law — run a separate verifier, critic and tester on coding tasks? (sessions per task: 2 → 4–5)
   1) Coding difficulty 3+ (recommended)   2) Coding difficulty 4 only   3) Off
@@ -298,7 +298,7 @@ When orchestration starts, the conductor first asks: **"Do you want a task board
 
 ## Optional: several accounts (account pool)
 
-With a single account there is nothing to set up: workers run on the default `~/.claude` account. When a limit is hit, Fable tasks continue on Opus xhigh, and 5-hour or weekly limits wait for the reset.
+With a single account there is nothing to set up: workers run on the default `~/.claude` account. When a 5-hour or weekly limit is hit, workers wait for the reset. (Tasks you assigned to Fable continue on Opus xhigh when only the Fable limit is hit.)
 
 If you legitimately use more than one Claude account on the same machine (say, a personal account and a work or team seat), the runner can choose, for each worker, an account that still has room, and it can keep a project on one account. Use only accounts you're entitled to use, and follow each account's terms (for example, keep work projects on the work account with `ORCH_ACCOUNT`).
 
@@ -310,7 +310,7 @@ bash $S/bin/orch.sh usage refresh                     # $S = skill folder (see U
 
 The pool switches on automatically as soon as at least one logged-in account exists under `~/.claude-accounts/` (`ORCH_POOL=auto`). Once on:
 - For each worker, it reads every account's 5-hour, weekly and Fable usage (same source as `/usage`, cached for 10 minutes) and, among accounts under the caps (5-hour 90%, weekly 95%, Fable 95%), **uses the one whose weekly limit resets soonest**.
-- On accounts with Fable quota left, part of the weekly budget is held back for Fable tasks (`ORCH_FABLE_RESERVE`, default 70%).
+- If you assign tasks to Fable, `ORCH_FABLE_RESERVE=70` holds back part of the weekly budget for them on accounts with Fable quota left (off by default).
 - When an account hits a limit, it is benched until its reset time and the worker resumes on another account.
 - `ORCH_ACCOUNT=<name>` in a project config pins that project to one account; workers and reviewers then run only there and never move to another account (a Fable limit falls back to Opus on the same account; other limits wait for the reset). `ORCH_POOL=0` turns the pool off. Change the accounts folder with `ORCH_ACCOUNTS_DIR`.
 - Status line (optional): `python3 $S/bin/install_statusline.py` registers a usage status line in every account's settings (existing values are backed up).

@@ -13,7 +13,7 @@
 #   orch.sh limited <pane>                         # 한도 화면이면 종료 코드 0
 #   orch.sh sweep                                  # 모든 탭을 훑어 한도에 걸린 일꾼·리뷰어를 대체
 #   orch.sh fallback <name> <pane> <TASK> [배분]   # 한도에 걸린 일꾼을 끄고 같은 pane·worktree에서 이어서
-#   orch.sh review-claude <TASK> <pane> <wt> [배분] [base]  # Claude 리뷰어(기본 review=Fable high, 코드모드). REVIEW_WAIT=1이면 판정 출력 후 종료
+#   orch.sh review-claude <TASK> <pane> <wt> [배분] [base]  # Claude 리뷰어(기본 review=Opus xhigh, 코드모드). REVIEW_WAIT=1이면 판정 출력 후 종료
 #   orch.sh handoff <TASK> [pane] [name]           # 인계·리뷰 메모가 커밋돼 있으면 출력(없으면 1). pane을 주면 한도도 확인
 #   orch.sh review <TASK> <pane> <wt>              # Codex 리뷰어(선택, Codex 크레딧이 있을 때)
 #   orch.sh policy [TASK]                          # 이 과제에 리뷰·verify-law를 쓰는지(ORCH_REVIEW·ORCH_VERIFY_LAW 설정) 출력
@@ -26,25 +26,25 @@
 #   orch.sh board [status|init|build|off]          # 과제 현황판(선택): init = 켜고 만들고 주기 갱신 등록, off = 끄고 다시 안 물음
 #   orch.sh stage <TASK> <단계> [누가]             # 현황판에 단계 적기(개발 중·수정 중·테스터 확인·검증자 검토·대기 — …·합침, 영어 단계도 받음)
 #
-# 배분 = <카테고리>:<난이도>[+code]  (괄호는 상대 비용, Sonnet 5.5 Max=100. Max effort는 쓰지 않는다)
+# 배분 = <카테고리>:<난이도>[+code]  (괄호는 상대 비용, 5.5 세대 측정값, Sonnet 5.5 Max=100. Max effort는 쓰지 않는다)
 #   난이도 1 단순(틀대로, 틀리면 바로 보임)  2 보통(할 일은 분명한데 손이 많이 감)
 #          3 까다로움(판단이 조금 필요, 틀리면 다시 해야 함)  4 어려움(설계·판단이 핵심, 틀려도 조용히 결과가 망가짐)
-#   code      1 Opus medium(25)   2 Opus high(33)     3 Opus xhigh(60)    4 Fable high(102)
+#   code      1 Opus medium(25)   2 Opus high(33)     3 Opus xhigh(60)    4 Opus xhigh(60)
 #   doc       1 Sonnet high(16)   2 Opus medium(25)   3 Sonnet xhigh(33)  4 Opus xhigh(60)   보고서·사업계획·문서
 #   ppt       1 Sonnet medium(9)  2 Sonnet high(16)   3 Sonnet xhigh(33)  4 Opus xhigh(60)   PPT·엑셀·발표자료
 #   research  1 Sonnet high(16)   2 Opus medium(25)   3 Opus high(33)     4 Opus xhigh(60)   조사·요약·정리
-#   review    Fable high (리뷰는 항상)
+#   review    Opus xhigh (리뷰는 항상)
 #   sec       1 Opus medium  2 Opus high  3 Opus xhigh  4 Mythos 5.2 high   보안·방어 전용. review-sec = Mythos high
-#             Mythos는 ORCH_MYTHOS=1일 때만(승인된 계정 전용). 아니거나 막히면 Fable high → Opus xhigh
+#             Mythos는 ORCH_MYTHOS=1일 때만(승인된 계정 전용). 아니거나 막히면 Opus xhigh
 #   auto      지시서 .orch/tasks/<TASK>.md 의 "배분: code:4" 줄을 읽는다
 #   코드모드: code·review는 항상 켠다. 다른 카테고리도 코드를 고치면 +code를 붙인다(예: doc:3+code).
 #   모델 ID·배분표 칸은 스킬의 config.sh(또는 ~/.config/herdr-orchestrate/config.sh)에서 바꾼다.
 #   계정 풀(선택): 계정이 여러 개면 상한(5시간<90%·주간<95%·Fable<95%) 안의 계정 중 주간 리셋이 가장 빠른 계정부터 쓴다.
-#   한도에 걸리면 그 계정을 "resets …" 시각까지 풀에서 빼고 다른 계정으로 이어서 띄운다. Fable 여유가 있는 계정이
-#   하나도 없을 때만 Opus xhigh로 대체한다. ORCH_POOL=0이면 풀 없이 지휘 세션 계정, ORCH_ACCOUNT=<계정>이면 고정.
-#   옛 이름: fable=code:4, opus-high=code:2, opus=code:1, sonnet=research:1, opusmax=code:4의 Fable 대체(Opus xhigh)
+#   한도에 걸리면 그 계정을 "resets …" 시각까지 풀에서 빼고 다른 계정으로 이어서 띄운다. Fable로 바꿔 둔 칸은
+#   Fable 여유가 있는 계정이 하나도 없을 때 Opus xhigh로 대체한다. ORCH_POOL=0이면 풀 없이 지휘 세션 계정, ORCH_ACCOUNT=<계정>이면 고정.
+#   옛 이름: fable=code:4, opus-high=code:2, opus=code:1, sonnet=research:1, opusmax=code:4(Fable로 바꿔 둔 칸이면 Opus xhigh로 대체)
 #   출력 언어: ORCH_LANG=ko|en|auto (auto: LC_ALL·LC_MESSAGES·LANG가 ko로 시작하면 한국어, 아니면 영어)
-ORCH_VERSION=1.5.0
+ORCH_VERSION=1.6.0
 SELF="${BASH_SOURCE[0]}"
 SKILL_DIR=$(cd "$(dirname "$SELF")/.." && pwd)
 TRUST_PY="$SKILL_DIR/templates/trust_dir.py"
@@ -87,7 +87,7 @@ if [[ $1 != init && $1 != version && $1 != help && -n $1 ]]; then
 fi
 orch_lang
 MODEL_FABLE=${MODEL_FABLE:-claude-fable-5-2}; MODEL_MYTHOS=${MODEL_MYTHOS:-claude-mythos-5-2}
-MODEL_OPUS=${MODEL_OPUS:-claude-opus-5-5};   MODEL_SONNET=${MODEL_SONNET:-claude-sonnet-5-5}
+MODEL_OPUS=${MODEL_OPUS:-claude-opus-5-6};   MODEL_SONNET=${MODEL_SONNET:-claude-sonnet-5-6}
 ORCH_MYTHOS=${ORCH_MYTHOS:-0}
 ORCH_CODE_MODE=${ORCH_CODE_MODE:-1}
 CODEX_MODEL=${CODEX_MODEL:-gpt-6.2-astra}
@@ -142,7 +142,7 @@ RSP="You are an unattended Herdr reviewer. Do not brainstorm or ask questions. D
 # ---- 배분 → 모델·effort·코드모드
 # 기본 배분표. config.sh의 ALLOC_<카테고리>_<난이도>(ALLOC_review, ALLOC_review_sec)가 있으면 그 칸은 그 값을 쓴다.
 table_default() { case "$1" in
-  code:1) echo "opus medium" ;;   code:2) echo "opus high" ;;    code:3) echo "opus xhigh" ;;   code:4|review) echo "fable high" ;;
+  code:1) echo "opus medium" ;;   code:2) echo "opus high" ;;    code:3) echo "opus xhigh" ;;   code:4|review) echo "opus xhigh" ;;
   doc:1) echo "sonnet high" ;;    doc:2) echo "opus medium" ;;   doc:3) echo "sonnet xhigh" ;;  doc:4) echo "opus xhigh" ;;
   ppt:1) echo "sonnet medium" ;;  ppt:2) echo "sonnet high" ;;   ppt:3) echo "sonnet xhigh" ;;  ppt:4) echo "opus xhigh" ;;
   research:1) echo "sonnet high" ;; research:2) echo "opus medium" ;; research:3) echo "opus high" ;; research:4) echo "opus xhigh" ;;
@@ -171,8 +171,8 @@ resolve() {
   [[ $s == code:* || $s == review || $s == sec:* || $s == review-sec ]] && cm=1
   me=$(table "$s") || { L "orch: 모르는 배분 '$1' (예: code:4, doc:2, ppt:1, research:3, doc:3+code)" "orch: unknown allocation '$1' (e.g. code:4, doc:2, ppt:1, research:3, doc:3+code)" >&2; return 1; }
   m=${me% *}; e=${me#* }
-  # Mythos를 쓰지 않는 설치(기본)는 보안 과제도 Fable high로 띄운다.
-  [[ $m == mythos && $ORCH_MYTHOS != 1 ]] && { m=fable; e=high; }
+  # Mythos를 쓰지 않는 설치(기본)는 보안 과제도 Opus xhigh로 띄운다.
+  [[ $m == mythos && $ORCH_MYTHOS != 1 ]] && { m=opus; e=xhigh; }
   if [[ ( $m == fable || $m == mythos ) && $alt == 1 ]]; then m=opus; e=xhigh; else alt=0; fi
   [[ $ORCH_CODE_MODE == 1 ]] || cm=0
   echo "$s $m $e $cm $alt"; }
@@ -185,13 +185,11 @@ choose() {
     use_acct "${ORCH_ACCOUNT:-$CALLER_ACCT}"; return 0
   fi
   if [[ $m == mythos ]]; then
-    # Mythos는 허용된 계정(pool.py: ORCH_MYTHOS_EMAILS/ORCH_MYTHOS_ACCOUNTS)에만. 모두 막히면 Fable → Opus xhigh.
+    # Mythos는 허용된 계정(pool.py: ORCH_MYTHOS_EMAILS/ORCH_MYTHOS_ACCOUNTS)에만. 모두 막히면 Opus xhigh.
     a=$(pool pick mythos "$CALLER_ACCT")
     if [[ -z $a ]]; then
-      L "orch: Mythos를 쓸 수 있는 계정에 여유가 없다 → Fable high로 띄움(보안 요청 일부를 거절할 수 있음)" "orch: no Mythos-enabled account has headroom → launching Fable high (it may refuse some security requests)" >&2
-      m=fable e=high ALT_LABEL=$(L "Mythos 대체" "Mythos fallback"); alt=1
-      a=$(pool pick fable "$CALLER_ACCT")
-      [[ -n $a ]] || { L "orch: Fable 여유도 없다 → Opus xhigh로 띄움" "orch: no Fable headroom either → launching Opus xhigh" >&2; m=opus e=xhigh; }
+      L "orch: Mythos를 쓸 수 있는 계정에 여유가 없다 → Opus xhigh로 띄움(보안 요청 일부를 거절할 수 있음)" "orch: no Mythos-enabled account has headroom → launching Opus xhigh (it may refuse some security requests)" >&2
+      m=opus e=xhigh ALT_LABEL=$(L "Mythos 대체" "Mythos fallback"); alt=1
     fi
     [[ -n $a ]] || a=$(pool pick other "$CALLER_ACCT")
     [[ -n $a ]] || a=$CALLER_ACCT
@@ -271,7 +269,7 @@ print(u or int(time.time()) + 12 * 3600)' 2>/dev/null)
 next_spec() {
   if [[ -z $ORCH_ACCOUNT && $ORCH_POOL != 0 ]]; then echo "$1"
   elif [[ -n $ORCH_ACCOUNT && ( $1 == sec:4 || $1 == review-sec ) ]]; then L "orch: 계정 고정($ORCH_ACCOUNT) 프로젝트라 Mythos 한도에 다른 계정으로 옮기지 않는다. 리셋을 기다린다." "orch: this project is pinned to account $ORCH_ACCOUNT, so a Mythos limit does not move to another account. Waiting for the reset." >&2; return 1
-  elif [[ ( $1 == sec:4 || $1 == review-sec ) && $2 == mythos ]]; then echo "code:4"   # 풀 없음: Mythos 한도면 Fable high로
+  elif [[ ( $1 == sec:4 || $1 == review-sec ) && $2 == mythos ]]; then echo "code:4"   # 풀 없음: Mythos 한도면 Opus xhigh로
   elif [[ ( $1 == sec:4 || $1 == review-sec ) && $2 == fable ]]; then echo "$1!alt"   # 풀 없음: Fable 한도면 Opus xhigh로
   elif [[ -n $ORCH_ACCOUNT && -n $3 && $3 != "$ORCH_ACCOUNT" ]]; then echo "$1"   # 걸린 계정이 고정 계정이 아니면(고정 전에 띄운 일꾼) 고정 계정으로 다시 띄운다
   elif [[ $2 == fable ]]; then echo "$1!alt"
@@ -483,7 +481,7 @@ herdr-orchestrate shared runner. Every project uses this one file; a project kee
   orch.sh limited <pane>                         # exit code 0 if the pane shows a limit screen
   orch.sh sweep                                  # scan every tab and replace workers/reviewers that hit a limit
   orch.sh fallback <name> <pane> <TASK> [alloc]  # stop a limited worker and continue in the same pane and worktree
-  orch.sh review-claude <TASK> <pane> <wt> [alloc] [base]  # Claude reviewer (default review = Fable high, Code Mode). REVIEW_WAIT=1: print the verdict, then exit
+  orch.sh review-claude <TASK> <pane> <wt> [alloc] [base]  # Claude reviewer (default review = Opus xhigh, Code Mode). REVIEW_WAIT=1: print the verdict, then exit
   orch.sh handoff <TASK> [pane] [name]           # print the handoff/review notes if committed (else exit 1). With a pane, also checks for a limit
   orch.sh review <TASK> <pane> <wt>              # Codex reviewer (optional, needs Codex credits)
   orch.sh policy [TASK]                          # whether this task gets review / verify-law (ORCH_REVIEW, ORCH_VERIFY_LAW)
@@ -496,22 +494,22 @@ herdr-orchestrate shared runner. Every project uses this one file; a project kee
   orch.sh board [status|init|build|off]          # task board (optional): init = enable, build, schedule refresh; off = disable, don't ask again
   orch.sh stage <TASK> <stage> [who]             # record a stage on the board (developing · fixing · tester check · verifier review · waiting — … · merged)
 
-Allocation = <category>:<difficulty>[+code]  (relative cost in parentheses, Sonnet 5.5 Max = 100; Max effort is never used)
+Allocation = <category>:<difficulty>[+code]  (relative cost in parentheses, measured on the 5.5 generation, Sonnet 5.5 Max = 100; Max effort is never used)
   difficulty 1 simple (follows a pattern; mistakes show at once)   2 moderate (clear, but a lot of work)
              3 tricky (needs some judgment; mistakes mean redoing)  4 hard (design and judgment are the core; mistakes silently break results)
-  code      1 Opus medium(25)   2 Opus high(33)     3 Opus xhigh(60)    4 Fable high(102)
+  code      1 Opus medium(25)   2 Opus high(33)     3 Opus xhigh(60)    4 Opus xhigh(60)
   doc       1 Sonnet high(16)   2 Opus medium(25)   3 Sonnet xhigh(33)  4 Opus xhigh(60)   reports, plans, documents
   ppt       1 Sonnet medium(9)  2 Sonnet high(16)   3 Sonnet xhigh(33)  4 Opus xhigh(60)   slides, spreadsheets
   research  1 Sonnet high(16)   2 Opus medium(25)   3 Opus high(33)     4 Opus xhigh(60)   research, summaries
-  review    Fable high (always)
+  review    Opus xhigh (always)
   sec       1 Opus medium  2 Opus high  3 Opus xhigh  4 Mythos 5.2 high   security/defense only. review-sec = Mythos high
-            Mythos only with ORCH_MYTHOS=1 (approved accounts). Otherwise, or if blocked: Fable high → Opus xhigh
+            Mythos only with ORCH_MYTHOS=1 (approved accounts). Otherwise, or if blocked: Opus xhigh
   auto      read the "Allocation: code:4" line of the brief .orch/tasks/<TASK>.md (the Korean label works too)
   Code Mode: always on for code and review. Add +code to other categories when they edit code (e.g. doc:3+code).
   Change model IDs and table cells in the skill's config.sh (or ~/.config/herdr-orchestrate/config.sh).
   Account pool (optional): with several accounts it uses those under the caps (5-hour <90%, weekly <95%, Fable <95%),
   earliest weekly reset first. On a limit the account leaves the pool until its "resets …" time and the worker continues
-  on another account; only when no account has Fable headroom does it fall back to Opus xhigh.
+  on another account. Cells you set to Fable fall back to Opus xhigh when no account has Fable headroom.
   ORCH_POOL=0: no pool (the conductor's account). ORCH_ACCOUNT=<account>: pinned to one account.
   Old names: fable=code:4, opus-high=code:2, opus=code:1, sonnet=research:1, opusmax=Fable fallback of code:4 (Opus xhigh)
   Output language: ORCH_LANG=ko|en|auto (auto: Korean if LC_ALL / LC_MESSAGES / LANG starts with ko, else English)

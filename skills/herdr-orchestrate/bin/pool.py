@@ -19,9 +19,9 @@
   점수(시간) = 리셋까지 남은 시간 + 그 계정에서 도는 claude 수 × 3 − (지휘 세션 계정이면 2). 낮을수록 먼저.
   Fable 과제는 주간 Fable 리셋, 그 밖은 주간 전체 리셋 기준.
 5시간·주간·Fable 상한(위 기준)을 넘은 계정은 리셋이 빨라도 고르지 않는다.
-Fable 몫 지키기: Fable도 주간 전체 한도를 같이 쓴다. Opus·Sonnet 과제가 Fable이 남은 계정의
+Fable 몫 지키기(ORCH_FABLE_RESERVE를 줄 때만, 예: 70): Fable도 주간 전체 한도를 같이 쓴다. Opus·Sonnet 과제가 Fable이 남은 계정의
 주간 전체를 먼저 써 버리면 Fable 과제가 Opus로 밀린다. 그래서 Fable이 아닌 과제는 단계별로 보낸다.
-  0단계: Fable이 바닥난 계정(어차피 Fable은 못 쓴다)  1단계: Fable이 남은 계정의 주간 전체 ORCH_FABLE_RESERVE(70)% 미만
+  0단계: Fable이 바닥난 계정(어차피 Fable은 못 쓴다)  1단계: Fable이 남은 계정의 주간 전체 ORCH_FABLE_RESERVE% 미만
   2단계: Fable이 남은 계정의 나머지(다른 데가 다 막혔을 때만). 같은 단계 안에서는 리셋이 빠른 계정부터.
 """
 import json
@@ -40,7 +40,7 @@ MAX_SESSION = int(os.environ.get("ORCH_MAX_SESSION", 90))
 MAX_WEEK = int(os.environ.get("ORCH_MAX_WEEK", 95))
 MAX_FABLE = int(os.environ.get("ORCH_MAX_FABLE", 95))
 TTL = int(os.environ.get("ORCH_USAGE_TTL", 600))
-RESERVE = int(os.environ.get("ORCH_FABLE_RESERVE", 70))   # Fable이 남은 계정은 주간 전체를 이 %까지만 다른 모델에 쓴다
+RESERVE = int(os.environ.get("ORCH_FABLE_RESERVE") or 0)    # Fable이 남은 계정은 주간 전체를 이 %까지만 다른 모델에 쓴다. 0(기본)이면 끔
 # 지휘자 계정 보호(선택): 일꾼이 지휘 세션 계정의 5시간 한도를 다 쓰면 지휘자와 대화를 못 한다. 지휘자가 도는 계정에는
 # 5시간 사용이 CONDUCTOR_MAX% 미만 · 주간 사용이 CONDUCTOR_WEEK_MAX% 미만이고 그 계정에 도는 일꾼이 CONDUCTOR_WORKERS 미만일 때만 일꾼을 둔다.
 CONDUCTOR = os.environ.get("ORCH_CONDUCTOR_ACCOUNT", "")   # 비우면 보호 없음 — 프로젝트 .orch/config.sh에서 켠다
@@ -243,7 +243,7 @@ def pick(kind, prefer=""):
         if kind == "fable" and (u.get("fable_unknown") or u.get("fable", 100) >= MAX_FABLE):
             continue
         tier = 0
-        if kind == "other":
+        if kind == "other" and RESERVE:
             fable_alive = u.get("fable", 100) < MAX_FABLE and not flagged(a, "fable")
             tier = 0 if not fable_alive else (1 if u.get("week", 100) < RESERVE else 2)
         score = (tier, rank(u, kind, run.get(a, 0), a == prefer))
@@ -276,9 +276,9 @@ def show():
     # 줄 형식은 taskboard.py pool_rows가 읽는다(한국어·영어 둘 다). 바꾸면 그쪽 정규식도 같이 고친다.
     c, run, en = load(), running(), _en()
     if en:
-        print("account pool (as of %s; caps 5h<%d%% week<%d%% Fable<%d%%; accounts with Fable left give other models up to %d%% of their week)" % (time.strftime("%m-%d %H:%M"), MAX_SESSION, MAX_WEEK, MAX_FABLE, RESERVE))
+        print("account pool (as of %s; caps 5h<%d%% week<%d%% Fable<%d%%%s)" % (time.strftime("%m-%d %H:%M"), MAX_SESSION, MAX_WEEK, MAX_FABLE, "; accounts with Fable left give other models up to %d%% of their week" % RESERVE if RESERVE else ""))
     else:
-        print("계정 풀(%s 기준 5시간<%d%% 주간<%d%% Fable<%d%%, Fable 남은 계정은 다른 모델에 주간 %d%%까지)" % (time.strftime("%m-%d %H:%M"), MAX_SESSION, MAX_WEEK, MAX_FABLE, RESERVE))
+        print("계정 풀(%s 기준 5시간<%d%% 주간<%d%% Fable<%d%%%s)" % (time.strftime("%m-%d %H:%M"), MAX_SESSION, MAX_WEEK, MAX_FABLE, ", Fable 남은 계정은 다른 모델에 주간 %d%%까지" % RESERVE if RESERVE else ""))
     for a in accounts():
         u = c.get(a) or {}
         age = int((time.time() - u.get("ts", 0)) / 60) if u.get("ts") else None

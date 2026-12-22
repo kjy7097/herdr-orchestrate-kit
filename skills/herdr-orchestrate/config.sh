@@ -5,11 +5,11 @@
 
 # ---- 모델 ID ---------------------------------------------------------------
 # 배분표는 fable·mythos·opus·sonnet 네 "등급" 이름으로 적혀 있고, 실제로 띄울 모델 ID는 여기서 정한다.
-# 그 모델에 접근할 수 없으면 쓸 수 있는 모델로 바꾼다. 예) Fable이 없으면 MODEL_FABLE=claude-opus-5-5
+# 기본 배분표는 opus·sonnet만 쓴다(sec:4는 mythos). 그 모델에 접근할 수 없으면 쓸 수 있는 모델로 바꾼다. 예) MODEL_OPUS=claude-opus-5-5
 MODEL_FABLE=${MODEL_FABLE:-claude-fable-5-2}
 MODEL_MYTHOS=${MODEL_MYTHOS:-claude-mythos-5-2}
-MODEL_OPUS=${MODEL_OPUS:-claude-opus-5-5}
-MODEL_SONNET=${MODEL_SONNET:-claude-sonnet-5-5}
+MODEL_OPUS=${MODEL_OPUS:-claude-opus-5-6}
+MODEL_SONNET=${MODEL_SONNET:-claude-sonnet-5-6}
 
 # ---- 배분표 덮어쓰기 ---------------------------------------------------------
 # 기본 배분표(SKILL.md 1절)를 칸 단위로 바꾼다. 값은 "<등급> <effort>" (등급: fable|mythos|opus|sonnet, effort: low|medium|high|xhigh)
@@ -19,7 +19,7 @@ MODEL_SONNET=${MODEL_SONNET:-claude-sonnet-5-5}
 # ALLOC_doc_1="sonnet medium"
 
 # ---- Mythos(보안·방어 전용) ---------------------------------------------------
-# Mythos는 승인된 조직·계정만 쓸 수 있다. 0(기본)이면 sec:4·review-sec가 Fable high로 뜬다.
+# Mythos는 승인된 조직·계정만 쓸 수 있다. 0(기본)이면 sec:4·review-sec가 Opus xhigh로 뜬다.
 ORCH_MYTHOS=${ORCH_MYTHOS:-0}
 # 계정 풀을 쓸 때 Mythos를 띄워도 되는 계정. 둘 다 비우면 풀의 모든 계정을 허용한다.
 ORCH_MYTHOS_EMAILS=${ORCH_MYTHOS_EMAILS:-}        # 로그인 메일, 공백으로 구분
@@ -31,7 +31,7 @@ ORCH_MYTHOS_ACCOUNTS=${ORCH_MYTHOS_ACCOUNTS:-}    # 계정 폴더 이름(default
 ORCH_POOL=${ORCH_POOL:-auto}
 ORCH_ACCOUNTS_DIR=${ORCH_ACCOUNTS_DIR:-$HOME/.claude-accounts}   # 계정마다 폴더 하나(CLAUDE_CONFIG_DIR로 쓴다)
 # ORCH_POOL_EXCLUDE="계정1 계정2"   # 풀에서 뺄 계정 폴더 이름
-# ORCH_MAX_SESSION=90 ORCH_MAX_WEEK=95 ORCH_MAX_FABLE=95 ORCH_FABLE_RESERVE=70 ORCH_USAGE_TTL=600
+# ORCH_MAX_SESSION=90 ORCH_MAX_WEEK=95 ORCH_MAX_FABLE=95 ORCH_FABLE_RESERVE=0 ORCH_USAGE_TTL=600
 
 # ---- 리뷰·검증 켜고 끄기 -------------------------------------------------------
 # 보통은 여기를 고치지 않는다. 설치할 때 고르고, 그 뒤에는 Claude에서 /herdr-config 또는 'orch.sh config'로 바꾼다.

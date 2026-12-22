@@ -1,6 +1,6 @@
 ---
 name: herdr-orchestrate
-description: Herdr로 여러 Claude 일꾼을 병렬로 돌려 프로젝트를 구현하는 지휘자 운영법 — 과제마다 카테고리(code·doc·ppt·research)×난이도(1~4)를 정하면 공용 실행기 orch.sh가 모델·effort를 고른다(코딩 1 Opus medium … 4 Fable high, 리뷰 Fable high, 보안 전용 sec:4는 Mythos, Max effort 안 씀. 모델 ID·배분표는 config.sh로 바꿀 수 있음). 선택 기능 계정 풀: 계정이 여러 개면 계정별 5시간·주간·Fable 한도를 읽어 여유 있는 계정으로 일꾼을 배치하고, 한도에 걸리면 다른 계정으로 옮긴다. 코딩 일꾼은 코드모드, 일꾼마다 새 탭, 독립 과제를 worktree 하나씩 병렬 실행, 인계·리뷰·병합 절차, 과제 현황판(시작할 때 물어 만들고 단계마다 자동 갱신), 막히는 지점. 트리거 — "herdr로 해", "herdr 오케스트레이션", "일꾼 띄워", "병렬로 돌려", "fable/opus/sonnet 나눠서", 승인된 계획을 여러 과제로 나눠 구현할 때. 사용자가 말하지 않아도, 서로 독립인 실질 과제가 2개 이상이고 하나하나 10분 넘게 걸리면(여러 곳 자료 조사·비교, 여러 장 문서 작성, 여러 기능 구현) 기본 백그라운드 에이전트 대신 이 스킬로 스스로 돌린다.
+description: Herdr로 여러 Claude 일꾼을 병렬로 돌려 프로젝트를 구현하는 지휘자 운영법 — 과제마다 카테고리(code·doc·ppt·research)×난이도(1~4)를 정하면 공용 실행기 orch.sh가 모델·effort를 고른다(코딩 1 Opus medium … 4 Opus xhigh, 리뷰 Opus xhigh, 보안 전용 sec:4는 Mythos, Max effort 안 씀. 모델 ID·배분표는 config.sh로 바꿀 수 있음). 선택 기능 계정 풀: 계정이 여러 개면 계정별 5시간·주간·Fable 한도를 읽어 여유 있는 계정으로 일꾼을 배치하고, 한도에 걸리면 다른 계정으로 옮긴다. 코딩 일꾼은 코드모드, 일꾼마다 새 탭, 독립 과제를 worktree 하나씩 병렬 실행, 인계·리뷰·병합 절차, 과제 현황판(시작할 때 물어 만들고 단계마다 자동 갱신), 막히는 지점. 트리거 — "herdr로 해", "herdr 오케스트레이션", "일꾼 띄워", "병렬로 돌려", "fable/opus/sonnet 나눠서", 승인된 계획을 여러 과제로 나눠 구현할 때. 사용자가 말하지 않아도, 서로 독립인 실질 과제가 2개 이상이고 하나하나 10분 넘게 걸리면(여러 곳 자료 조사·비교, 여러 장 문서 작성, 여러 기능 구현) 기본 백그라운드 에이전트 대신 이 스킬로 스스로 돌린다.
 ---
 
 # Herdr 오케스트레이션 (지휘자용)
@@ -80,26 +80,26 @@ description: Herdr로 여러 Claude 일꾼을 병렬로 돌려 프로젝트를 �
 
 | 카테고리 | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|
-| `code` 코딩 | Opus medium (25) | Opus high (33) | Opus xhigh (60) | Fable high (102) |
+| `code` 코딩 | Opus medium (25) | Opus high (33) | Opus xhigh (60) | Opus xhigh (60) |
 | `doc` 문서·사업계획·보고서 | Sonnet high (16) | Opus medium (25) | Sonnet xhigh (33) | Opus xhigh (60) |
 | `ppt` PPT·엑셀·발표자료 | Sonnet medium (9) | Sonnet high (16) | Sonnet xhigh (33) | Opus xhigh (60) |
 | `research` 조사·요약·정리 | Sonnet high (16) | Opus medium (25) | Opus high (33) | Opus xhigh (60) |
-| `review` 리뷰 | Fable high (항상) | | | |
+| `review` 리뷰 | Opus xhigh (항상) | | | |
 | `sec` 보안·방어 전용 | Opus medium | Opus high | Opus xhigh | **Mythos high** |
 | `review-sec` 보안 과제 리뷰 | Mythos high | | | |
 
-괄호는 상대 비용이다(Sonnet 5.5 Max=100 기준). 기본 모델 ID는 Fable `claude-fable-5-2`, Opus `claude-opus-5-5`, Sonnet `claude-sonnet-5-5`, Mythos `claude-mythos-5-2`다.
-- **모델에 접근할 수 없으면 config.sh에서 바꾼다.** 예: Fable이 없으면 `MODEL_FABLE=claude-opus-5-5`, 칸 하나만 바꾸려면 `ALLOC_code_4="opus xhigh"`. `orch.sh which code:4`로 결과를 확인한다.
+괄호는 상대 비용이다(5.5 세대 측정값, Sonnet 5.5 Max=100 기준). 기본 모델 ID는 Opus `claude-opus-5-6`, Sonnet `claude-sonnet-5-6`, Mythos `claude-mythos-5-2`다. Fable(`claude-fable-5-2`)은 기본 배분표에 없고, 칸을 바꿔 쓸 때만 뜬다.
+- **모델에 접근할 수 없으면 config.sh에서 바꾼다.** 예: Opus 5.6이 없으면 `MODEL_OPUS=claude-opus-5-5`, 코딩 4를 Fable로 쓰려면 `ALLOC_code_4="fable high"`. `orch.sh which code:4`로 결과를 확인한다.
 - **Mythos는 보안·방어 과제 전용이다.**
   - Mythos는 Fable과 같은 계열에서 이중 용도 안전장치를 뺀 판으로, 승인된 조직·계정에만 열린다. 일반 코딩·문서 품질은 Fable과 같다.
-  - 기본값(`ORCH_MYTHOS=0`)에서는 `sec:4`·`review-sec`도 Fable high로 뜬다. 승인된 계정이 있을 때만 `ORCH_MYTHOS=1`로 켠다. 계정 풀을 쓰면 `ORCH_MYTHOS_EMAILS`(로그인 메일) 또는 `ORCH_MYTHOS_ACCOUNTS`(폴더 이름)로 허용 계정을 정한다.
+  - 기본값(`ORCH_MYTHOS=0`)에서는 `sec:4`·`review-sec`도 Opus xhigh로 뜬다. 승인된 계정이 있을 때만 `ORCH_MYTHOS=1`로 켠다. 계정 풀을 쓰면 `ORCH_MYTHOS_EMAILS`(로그인 메일) 또는 `ORCH_MYTHOS_ACCOUNTS`(폴더 이름)로 허용 계정을 정한다.
   - 취약점 분석, 보안 코드 리뷰, 방어 도구처럼 승인 목적에 맞는 과제에만 지시서에 `배분: sec:4`로 명시해 쓴다. 보안 과제 리뷰는 `review-claude T <pane> <wt> review-sec`이다.
-  - 일반 과제(code·doc·ppt·research·review)에는 쓰지 않는다. Fable 한도를 피하려고 쓰지도 않는다.
-  - 허용 계정이 모두 막히면 Fable high로 대체되고(보안 요청 일부를 거절할 수 있음) "(Mythos 대체)"로 기록된다. Fable도 없으면 Opus xhigh로 내려간다.
+  - 일반 과제(code·doc·ppt·research·review)에는 쓰지 않는다. 다른 모델의 한도를 피하려고 쓰지도 않는다.
+  - 허용 계정이 모두 막히면 Opus xhigh로 대체되고(보안 요청 일부를 거절할 수 있음) "(Mythos 대체)"로 기록된다.
 - **Max effort는 쓰지 않는다.** 점수에 비해 비용이 크다.
-- Fable은 코딩 4와 리뷰에만 쓴다. 한도가 귀하므로 중간 난이도는 Opus로 한다.
+- 코딩 4와 리뷰도 Opus xhigh다. 아래의 Fable 한도·대체 설명은 `ALLOC_…="fable …"`로 Fable을 켠 칸에만 해당한다.
 - 지휘자 세션은 사용자가 띄우는 세션이라 모델·effort를 바꾸지 않는다. 고른다면 Opus xhigh가 Max와 점수가 비슷하고 비용은 절반이다.
-- 옛 tier 이름도 그대로 받는다: `fable`=code:4, `opus-high`=code:2, `opus`=code:1, `sonnet`=research:1, `opusmax`=Fable 대체(Opus xhigh). 새로 쓰지는 않는다.
+- 옛 tier 이름도 그대로 받는다: `fable`=code:4, `opus-high`=code:2, `opus`=code:1, `sonnet`=research:1, `opusmax`=code:4(Opus xhigh). 새로 쓰지는 않는다.
 - `orch.sh which <배분>`은 무엇으로 풀리는지만 보여 준다. 실제로 띄운 모델은 `.orch/models.log`에 쌓이고 `orch.sh models [T]`로 본다. **사용자 보고에 과제별 배분과 실제 모델을 적는다.** Fable 대체로 넘어간 과제도 표시한다.
 
 **코드모드: 코드를 고치는 일꾼은 코드모드로 띄운다(`ORCH_CODE_MODE=1`, 기본).**
@@ -115,9 +115,9 @@ description: Herdr로 여러 Claude 일꾼을 병렬로 돌려 프로젝트를 �
 - 일꾼·리뷰어를 띄울 때마다 실행기(`bin/pool.py`)가 계정별 사용량(5시간·주간 전체·주간 Fable 사용률과 리셋 시각)을 읽는다. 10분 캐시이고 모델 토큰은 쓰지 않는다.
   - 상한: 5시간 90%, 주간 95%, Fable 95% 이상인 계정에는 새 일꾼을 보내지 않는다.
   - **상한 안의 계정 중 주간 리셋이 가장 빠른 계정부터 쓴다.** Fable 과제는 Fable 리셋, 그 밖은 주간 전체 리셋 기준이다. 리셋이 먼 계정을 먼저 쓰면 리셋이 가까운 계정의 남은 몫이 리셋으로 버려진다. 리셋이 늦은 몫은 나중에 써도 사라지지 않는다.
-  - **Fable 몫을 지킨다.** Fable도 주간 전체 한도를 같이 쓴다. 그래서 Opus·Sonnet 과제가 Fable이 남은 계정을 먼저 쓰면 Fable 과제가 Opus로 밀린다. Fable이 아닌 과제는 다음 순서로 보낸다.
+  - **Fable 몫 지키기(선택, 기본 꺼짐).** Fable을 쓰도록 바꿨다면 `ORCH_FABLE_RESERVE=70`처럼 켠다. Fable도 주간 전체 한도를 같이 쓴다. 그래서 Opus·Sonnet 과제가 Fable이 남은 계정을 먼저 쓰면 Fable 과제가 Opus로 밀린다. Fable이 아닌 과제는 다음 순서로 보낸다.
     1. Fable이 바닥난 계정(어차피 Fable은 못 씀)
-    2. Fable이 남은 계정의 주간 전체 70%(`ORCH_FABLE_RESERVE`) 미만
+    2. Fable이 남은 계정의 주간 전체가 `ORCH_FABLE_RESERVE`% 미만
     3. 그 나머지(다른 데가 다 막혔을 때만)
   - 그 계정에 이미 도는 herdr 일꾼이 있으면 일꾼 하나당 3시간 늦은 것으로 친다(5시간 한도에 몰리지 않게). 사용자 대화 세션은 세지 않는다. 지휘 세션 계정은 2시간 앞당겨 친다.
   - 지휘 세션 계정 보호(선택): `ORCH_CONDUCTOR_ACCOUNT=<계정>`이면 그 계정에는 5시간 60%(`ORCH_CONDUCTOR_MAX`) 미만이고 도는 일꾼이 1개(`ORCH_CONDUCTOR_WORKERS`) 미만일 때만 일꾼을 둔다. 일꾼이 지휘 세션의 한도를 다 써 버리면 지휘자와 대화를 못 하기 때문이다.
@@ -188,7 +188,7 @@ $O sweep                      # 상태를 볼 때마다: 모든 탭의 한도 �
 - **일꾼을 띄운 같은 턴에 대기(`watch`)를 백그라운드로 건다.** 대기를 안 걸어 두면 일꾼이 끝난 지 한참 지나도 지휘자가 모른다. 에이전트 상태(idle/working)는 오락가락하므로 인계 커밋을 기준으로 한다. 기다리는 동안 다음 지시서를 쓴다.
 - 끝나면
   1. 인계 메모를 읽는다. 화면 과제는 스크린샷을 직접 본다.
-  2. 코드·지표 과제는 `$O review-claude T <빈 탭 pane> "$wt"`(Fable high, 코드모드)로 리뷰한다. 판단·문서처럼 사용자가 확정할 결과물은 지휘자가 직접 훑는다. FIX면 같은 worktree에 일꾼을 다시 띄워 고친다(코드 맥락이 있는 같은 일꾼이 있으면 그 일꾼에 보낸다). 리뷰는 2라운드까지만 한다. 그 뒤의 사소한 지적은 지휘자가 확인하고 병합한다.
+  2. 코드·지표 과제는 `$O review-claude T <빈 탭 pane> "$wt"`(Opus xhigh, 코드모드)로 리뷰한다. 판단·문서처럼 사용자가 확정할 결과물은 지휘자가 직접 훑는다. FIX면 같은 worktree에 일꾼을 다시 띄워 고친다(코드 맥락이 있는 같은 일꾼이 있으면 그 일꾼에 보낸다). 리뷰는 2라운드까지만 한다. 그 뒤의 사소한 지적은 지휘자가 확인하고 병합한다.
   3. 다 쓴 탭은 `herdr --session <s> pane close <pane>`로 닫는다. **병합 전에 닫는다** — 탭 셸이 worktree 폴더를 열고 있으면 윈도우에서는 폴더가 지워지지 않는다.
   4. `$O merge T`로 병합한다(--no-ff, worktree·브랜치 정리). 여러 과제는 의존 순서대로 병합한다.
   5. 병합 뒤 main에서 테스트 전체를 돌린다. 산출물을 다시 만들어 숫자가 문서와 맞는지 대조한다(병합 뒤에 숫자가 달라지는 일이 실제로 있다).

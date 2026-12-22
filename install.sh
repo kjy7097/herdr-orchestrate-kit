@@ -189,16 +189,16 @@ if [[ ! -f $UCONF ]]; then
   if [[ $IL == en ]]; then cat > "$UCONF" <<'EOF'
 # herdr-orchestrate user settings. Read after the skill's config.sh and override it (kept across reinstalls).
 # Uncomment only what you want to change. Full list: ~/.claude/skills/herdr-orchestrate/config.sh
-# MODEL_FABLE=claude-opus-5-5      # use Opus if you can't access Fable
-# ALLOC_code_4="opus xhigh"        # change one cell of the allocation table
+# MODEL_OPUS=claude-opus-5-5       # if you can't access Opus 5.6
+# ALLOC_code_4="fable high"        # change one cell of the allocation table
 # ORCH_POOL=0                      # turn the account pool off (auto: on if ~/.claude-accounts has accounts)
 # ORCH_CODE_MODE=0                 # don't use the experimental Code Mode
 EOF
   else cat > "$UCONF" <<'EOF'
 # herdr-orchestrate 사용자 설정. 스킬의 config.sh 다음에 읽혀 그 값을 덮어쓴다(재설치해도 남는다).
 # 바꿀 값만 주석을 풀어 적는다. 전체 목록은 ~/.claude/skills/herdr-orchestrate/config.sh 참고.
-# MODEL_FABLE=claude-opus-5-5      # Fable에 접근할 수 없으면 Opus로
-# ALLOC_code_4="opus xhigh"        # 배분표 칸 하나 바꾸기
+# MODEL_OPUS=claude-opus-5-5       # Opus 5.6에 접근할 수 없으면
+# ALLOC_code_4="fable high"        # 배분표 칸 하나 바꾸기
 # ORCH_POOL=0                      # 계정 풀 끄기(auto: ~/.claude-accounts 에 계정이 있으면 켬)
 # ORCH_CODE_MODE=0                 # 실험적 코드모드를 쓰지 않기
 EOF
@@ -214,7 +214,7 @@ keep_lbl=$(L "지금 값 유지" "keep current value")
 if [[ -n $REVIEW_ARG ]]; then cfg review "$REVIEW_ARG" || { warn "$(L "--review 값이 틀렸다" "invalid --review value"): $REVIEW_ARG"; exit 2; }
 elif [[ $interactive == 1 ]]; then
   if has ORCH_REVIEW; then keep=$keep_lbl; else keep=; fi
-  n=$(ask "$(L "리뷰어 — 일꾼이 끝낸 과제를 Fable high 리뷰어가 따로 검토할까?" "Reviewer — have a separate Fable high reviewer check each task a worker finishes?")" "$([[ -n $keep ]] && echo 4 || echo 1)" \
+  n=$(ask "$(L "리뷰어 — 일꾼이 끝낸 과제를 Opus xhigh 리뷰어가 따로 검토할까?" "Reviewer — have a separate Opus xhigh reviewer check each task a worker finishes?")" "$([[ -n $keep ]] && echo 4 || echo 1)" \
     "$(L "모든 과제 리뷰(권장)" "Review every task (recommended)")" "$(L "난이도 3 이상 과제만" "Only tasks at difficulty 3+")" "$(L "리뷰 끔" "No review")" ${keep:+"$keep"})
   case $n in 1) cfg review 1 ;; 2) cfg review 3 ;; 3) cfg review off ;; esac
 elif ! has ORCH_REVIEW; then cfg review 1; fi

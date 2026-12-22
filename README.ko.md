@@ -48,9 +48,9 @@ flowchart TB
     O -->|"pane run / send-text"| H
 
     subgraph H["herdr 세션 (프로젝트마다 하나)"]
-        W1["탭: 일꾼 T1<br/>code:4 → Fable high"]
+        W1["탭: 일꾼 T1<br/>code:4 → Opus xhigh"]
         W2["탭: 일꾼 T2<br/>doc:2 → Opus medium"]
-        R1["탭: 리뷰어<br/>review → Fable high"]
+        R1["탭: 리뷰어<br/>review → Opus xhigh"]
     end
 
     subgraph G["git 저장소"]
@@ -203,26 +203,26 @@ $O merge T1
 
 | 카테고리 | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|
-| `code` | Opus medium | Opus high | Opus xhigh | Fable high |
+| `code` | Opus medium | Opus high | Opus xhigh | Opus xhigh |
 | `doc` | Sonnet high | Opus medium | Sonnet xhigh | Opus xhigh |
 | `ppt` | Sonnet medium | Sonnet high | Sonnet xhigh | Opus xhigh |
 | `research` | Sonnet high | Opus medium | Opus high | Opus xhigh |
-| `review` | Fable high | | | |
+| `review` | Opus xhigh | | | |
 | `sec` (보안 전용) | Opus medium | Opus high | Opus xhigh | Mythos high |
 
-기본 모델 ID: Fable `claude-fable-5-2`, Opus `claude-opus-5-5`, Sonnet `claude-sonnet-5-5`, Mythos `claude-mythos-5-2`.
+기본 모델 ID: Opus `claude-opus-5-6`, Sonnet `claude-sonnet-5-6`, Mythos `claude-mythos-5-2`. Fable(`claude-fable-5-2`)은 기본 배분표에 없고, 칸에 직접 지정할 때만 쓴다. (소개 영상은 `code:4`와 `review`가 Fable이던 이전 배분표로 찍었다.)
 
 그 모델에 접근할 수 없으면 `~/.config/herdr-orchestrate/config.sh`에 적는다(전체 항목은 스킬 폴더의 `config.sh`):
 
 ```bash
-MODEL_FABLE=claude-opus-5-5      # Fable 등급을 Opus로
-ALLOC_code_4="opus xhigh"        # 배분표 칸 하나만 바꾸기 (ALLOC_<카테고리>_<난이도>, ALLOC_review)
+MODEL_OPUS=claude-opus-5-5       # Opus 5.6에 접근할 수 없으면
+ALLOC_code_4="fable high"        # 배분표 칸 하나만 바꾸기 (ALLOC_<카테고리>_<난이도>, ALLOC_review)
 ORCH_CODE_MODE=0                 # 실험적 코드모드를 쓸 수 없는 환경
 ```
 
 설정은 `스킬 config.sh → ~/.config/herdr-orchestrate/config.sh → 프로젝트 .orch/config.sh → 환경변수` 순서로 읽고 뒤가 이긴다.
 
-**Mythos**는 승인된 조직·계정만 쓸 수 있는 보안 전용 모델이라 기본으로 꺼져 있다(`ORCH_MYTHOS=0`, 이때 `sec:4`는 Fable high). 승인된 계정이 있으면 `ORCH_MYTHOS=1`로 켜고, 계정 풀을 쓰면 `ORCH_MYTHOS_EMAILS` 또는 `ORCH_MYTHOS_ACCOUNTS`로 허용 계정을 정한다.
+**Mythos**는 승인된 조직·계정만 쓸 수 있는 보안 전용 모델이라 기본으로 꺼져 있다(`ORCH_MYTHOS=0`, 이때 `sec:4`는 Opus xhigh). 승인된 계정이 있으면 `ORCH_MYTHOS=1`로 켜고, 계정 풀을 쓰면 `ORCH_MYTHOS_EMAILS` 또는 `ORCH_MYTHOS_ACCOUNTS`로 허용 계정을 정한다.
 
 ## 리뷰·검증 켜고 끄기
 
@@ -231,7 +231,7 @@ ORCH_CODE_MODE=0                 # 실험적 코드모드를 쓸 수 없는 환�
 ```
 Output language / 출력 언어 — installer, task board, stage names, orch.sh messages
   1) 한국어 (ko)   2) English (en)   3) auto — follow the locale / 로캘에 따라
-리뷰어 — 일꾼이 끝낸 과제를 Fable high 리뷰어가 따로 검토할까?
+리뷰어 — 일꾼이 끝낸 과제를 Opus xhigh 리뷰어가 따로 검토할까?
   1) 모든 과제 리뷰(권장)   2) 난이도 3 이상 과제만   3) 리뷰 끔
 verify-law — 코딩 과제에 검증자·비판자·테스터를 따로 띄울까? (과제당 세션 2→4~5개)
   1) 코딩 난이도 3 이상(권장)   2) 코딩 난이도 4만   3) 끔
@@ -297,7 +297,7 @@ verify-law는 **코딩 과제(`code`, `sec`)에만** 걸린다. 문서·PPT·조
 
 ## 선택 기능: 계정 여러 개(계정 풀)
 
-계정이 하나면 아무것도 안 해도 된다. 일꾼은 기본 `~/.claude` 계정으로 뜬다. 한도에 걸리면 Fable 과제는 Opus xhigh로 이어서 하고, 5시간·주간 전체 한도는 리셋을 기다린다.
+계정이 하나면 아무것도 안 해도 된다. 일꾼은 기본 `~/.claude` 계정으로 뜬다. 5시간·주간 전체 한도에 걸리면 리셋을 기다린다. (Fable로 지정한 과제는 Fable 한도만 걸렸을 때 Opus xhigh로 이어서 한다.)
 
 한 기기에서 Claude 계정을 정당하게 여러 개 쓴다면(예: 개인 계정과 회사·팀 계정), 실행기가 일꾼마다 여유가 있는 계정을 고르고 프로젝트를 한 계정에 묶어 둘 수 있다. 쓸 권한이 있는 계정만 쓰고, 계정마다 약관을 지킨다(예: 회사 프로젝트는 `ORCH_ACCOUNT`로 회사 계정에 묶는다).
 
@@ -309,7 +309,7 @@ bash $S/bin/orch.sh usage refresh                     # $S = 스킬 폴더(사�
 
 `~/.claude-accounts/` 아래에 로그인된 계정이 하나라도 있으면 풀이 자동으로 켜진다(`ORCH_POOL=auto`). 켜지면:
 - 일꾼마다 계정별 5시간·주간·Fable 사용률(`/usage`와 같은 출처, 10분 캐시)을 읽고, 상한(5시간 90%·주간 95%·Fable 95%) 안의 계정 중 **주간 리셋이 가장 빠른 계정부터** 쓴다.
-- Fable이 남은 계정의 주간 몫은 Fable 과제를 위해 남겨 둔다(`ORCH_FABLE_RESERVE`, 기본 70%).
+- Fable을 쓰는 칸이 있으면 `ORCH_FABLE_RESERVE=70`으로 Fable이 남은 계정의 주간 몫을 남겨 둘 수 있다(기본 꺼짐).
 - 한도에 걸리면 그 계정을 리셋 시각까지 빼고 다른 계정으로 이어서 띄운다.
 - 프로젝트 config에 `ORCH_ACCOUNT=<이름>`을 적으면 그 프로젝트를 한 계정에 묶는다. 일꾼과 리뷰어는 그 계정에서만 뜨고 다른 계정으로 옮기지 않는다(Fable 한도면 같은 계정의 Opus로 넘어가고, 그 밖의 한도는 리셋을 기다린다). `ORCH_POOL=0`이면 풀을 끈다. 폴더 위치는 `ORCH_ACCOUNTS_DIR`로 바꾼다.
 - 상태줄(선택): `python3 $S/bin/install_statusline.py`로 모든 계정 설정에 사용량 상태줄을 등록한다(기존 값은 백업).
