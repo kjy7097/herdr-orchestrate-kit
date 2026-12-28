@@ -49,6 +49,7 @@ ORCH_VERIFY_LAW_CATS=${ORCH_VERIFY_LAW_CATS:-code sec}   # verify-law를 거는 
 # 판은 $ROOT/.orch/board/index.html. 웹으로 보려면 아래 두 값을 ~/.config/herdr-orchestrate/config.sh에 적는다:
 # BOARD_LINK_DIR=""                # 웹 서버가 내보내는 폴더 — 'board init'이 그 안에 <세션명> 링크를 건다
 # BOARD_URL=""                     # 그 서버 주소(예: https://내-서버:8080) — 판 주소는 $BOARD_URL/<세션명>/
+# 공유용 판(BOARD_SHARE=on|only)은 'orch.sh board share'가 프로젝트 .orch/config.sh에 적는다
 BOARD_INTERVAL=${BOARD_INTERVAL:-120}   # 주기 갱신·페이지 새로 고침 간격(초). 맥 launchd, 리눅스 crontab
 
 # ---- 출력 언어 -------------------------------------------------------------

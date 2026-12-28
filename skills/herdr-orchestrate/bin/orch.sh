@@ -24,6 +24,7 @@
 #   orch.sh exit <pane>                            # pane의 claude 종료(확인창 Esc → /exit → Ctrl+C 두 번, 꺼졌는지 확인)
 #   orch.sh merge <TASK>                           # $BASE에 --no-ff 병합 + worktree·브랜치 정리
 #   orch.sh board [status|init|build|off]          # 과제 현황판(선택): init = 켜고 만들고 주기 갱신 등록, off = 끄고 다시 안 물음
+#   orch.sh board share [on|only|off]             # 공유용 판(과제 번호·단계·상태·만든 때만). only = 전체 판은 웹에 링크하지 않음
 #   orch.sh stage <TASK> <단계> [누가]             # 현황판에 단계 적기(개발 중·수정 중·테스터 확인·검증자 검토·대기 — …·합침, 영어 단계도 받음)
 #
 # 배분 = <카테고리>:<난이도>[+code]  (괄호는 상대 비용, 5.5 세대 측정값, Sonnet 5.5 Max=100. Max effort는 쓰지 않는다)
@@ -44,7 +45,7 @@
 #   Fable 여유가 있는 계정이 하나도 없을 때 Opus xhigh로 대체한다. ORCH_POOL=0이면 풀 없이 지휘 세션 계정, ORCH_ACCOUNT=<계정>이면 고정.
 #   옛 이름: fable=code:4, opus-high=code:2, opus=code:1, sonnet=research:1, opusmax=code:4(Fable로 바꿔 둔 칸이면 Opus xhigh로 대체)
 #   출력 언어: ORCH_LANG=ko|en|auto (auto: LC_ALL·LC_MESSAGES·LANG가 ko로 시작하면 한국어, 아니면 영어)
-ORCH_VERSION=1.6.0
+ORCH_VERSION=1.7.0
 SELF="${BASH_SOURCE[0]}"
 SKILL_DIR=$(cd "$(dirname "$SELF")/.." && pwd)
 TRUST_PY="$SKILL_DIR/templates/trust_dir.py"
@@ -412,13 +413,28 @@ PYEOF
 #   BOARD(on|off|비움=아직 안 물음) · BOARD_OUT(기본 $ROOT/.orch/board) · BOARD_NAME(기본 $SESSION)
 #   BOARD_LINK_DIR(웹 서버가 내보내는 폴더 — 있으면 그 안에 BOARD_NAME 링크) · BOARD_URL(그 서버 주소) · BOARD_INTERVAL(초, 기본 120)
 BOARD_OUT=${BOARD_OUT:-${ROOT:+$ROOT/.orch/board}}; BOARD_NAME=${BOARD_NAME:-$SESSION}; BOARD_INTERVAL=${BOARD_INTERVAL:-120}
+#   BOARD_SHARE(on|only|비움) · BOARD_SHARE_OUT(기본 $ROOT/.orch/board-share). 전체 판 폴더와 반드시 다른 폴더다(폴더째 내보내도 전체 판이 따라가지 않게).
+BOARD_SHARE_OUT=${BOARD_SHARE_OUT:-${ROOT:+$ROOT/.orch/board-share}}
+share_on() { [[ $BOARD_SHARE == on || $BOARD_SHARE == only ]]; }
 board_on() { [[ $BOARD == on || $BOARD == 1 ]]; }
 board_build() { ROOT=$ROOT WTROOT=$WTROOT BASE=$BASE SESSION=$SESSION HERDR=$HERDR BOARD_OUT=$BOARD_OUT BOARD_TITLE=${BOARD_TITLE:-} \
-  BOARD_INTERVAL=$BOARD_INTERVAL ORCH_LANG=$OL ORCH_POOL=$ORCH_POOL POOL_PY=$POOL_PY "$PY" "$SKILL_DIR/bin/taskboard.py"; }
+  BOARD_INTERVAL=$BOARD_INTERVAL BOARD_SHARE_OUT=$(share_on && echo "$BOARD_SHARE_OUT") ORCH_LANG=$OL ORCH_POOL=$ORCH_POOL POOL_PY=$POOL_PY "$PY" "$SKILL_DIR/bin/taskboard.py"; }
 # 일꾼·리뷰·병합에서 부른다. 판이 꺼져 있으면 아무것도 안 하고, 켜져 있으면 뒤에서 조용히(부른 쪽 출력·시간을 건드리지 않게).
 board_auto() { board_on || return 0; ( exec bash "$SELF" stage "$@" ) >/dev/null 2>&1 </dev/null & }
 board_label() { echo "herdr-orchestrate.board.$(echo "$BOARD_NAME" | tr -c 'A-Za-z0-9._\n-' '_')"; }
-board_url() { if [[ -n $BOARD_URL && -n $BOARD_LINK_DIR && -d $BOARD_LINK_DIR ]]; then echo "${BOARD_URL%/}/$BOARD_NAME/"
+# 웹 서버 폴더에 링크를 맞춘다: 전체 판은 <이름>(share only면 뺀다), 공유용 판은 <이름>-share(share가 꺼져 있으면 뺀다)
+board_link() { # <링크 이름> <대상 폴더 — 비우면 링크를 지운다>
+  local l="$BOARD_LINK_DIR/$1"
+  if [[ -n $2 ]]; then ln -sfn "$2" "$l" && L "링크: $l → $2" "link: $l → $2"
+  elif [[ -L $l ]]; then rm -f "$l" && L "링크 지움: $l" "link removed: $l"; fi; }
+board_links() {
+  [[ -n $BOARD_LINK_DIR ]] || return 0
+  [[ -d $BOARD_LINK_DIR ]] || { L "BOARD_LINK_DIR($BOARD_LINK_DIR)이 이 기기에 없다 — 파일로만 본다" "BOARD_LINK_DIR ($BOARD_LINK_DIR) does not exist on this machine — view the file directly"; return 0; }
+  board_link "$BOARD_NAME" "$(board_on && [[ $BOARD_SHARE != only ]] && echo "$BOARD_OUT")"
+  board_link "$BOARD_NAME-share" "$(board_on && share_on && echo "$BOARD_SHARE_OUT")"; }
+share_url() { if [[ -n $BOARD_URL && -n $BOARD_LINK_DIR && -d $BOARD_LINK_DIR ]]; then echo "${BOARD_URL%/}/$BOARD_NAME-share/"
+  else echo "file://$(winpath "$BOARD_SHARE_OUT")/index.html"; fi; }
+board_url() { if [[ $BOARD_SHARE != only && -n $BOARD_URL && -n $BOARD_LINK_DIR && -d $BOARD_LINK_DIR ]]; then echo "${BOARD_URL%/}/$BOARD_NAME/"
   else echo "file://$(winpath "$BOARD_OUT")/index.html"; fi; }
 # 주기 갱신은 launchd·cron의 빈 환경에서 돈다 → 등록할 때 부른 쪽 로캘(LC_ALL·LC_MESSAGES·LANG)을 같이 넣어
 # ORCH_LANG=auto인 판이 주기마다 다른 언어로 바뀌지 않게 한다. ORCH_LANG 자체는 넣지 않는다(나중의 'config lang'을 덮는다).
@@ -492,6 +508,7 @@ herdr-orchestrate shared runner. Every project uses this one file; a project kee
   orch.sh exit <pane>                            # stop claude in a pane (Esc dialogs → /exit → Ctrl+C twice, then verify)
   orch.sh merge <TASK>                           # --no-ff merge into $BASE, then remove the worktree and branch
   orch.sh board [status|init|build|off]          # task board (optional): init = enable, build, schedule refresh; off = disable, don't ask again
+  orch.sh board share [on|only|off]              # shareable page (task IDs, stage, status, time only); only = don't link the full board
   orch.sh stage <TASK> <stage> [who]             # record a stage on the board (developing · fixing · tester check · verifier review · waiting — … · merged)
 
 Allocation = <category>:<difficulty>[+code]  (relative cost in parentheses, measured on the 5.5 generation, Sonnet 5.5 Max = 100; Max effort is never used)
@@ -721,7 +738,7 @@ case "$1" in
     # 과제 현황판: board [status] | init | build | off
     case "${2:-status}" in
       status)
-        if board_on; then L "현황판: 켬 · $(board_url)" "task board: on · $(board_url)"
+        if board_on; then L "현황판: 켬 · $(board_url)" "task board: on · $(board_url)"; ! share_on || L "공유용 판: 켬($BOARD_SHARE) · $(share_url)" "shareable page: on ($BOARD_SHARE) · $(share_url)"
         elif [[ $BOARD == off || $BOARD == 0 ]]; then L "현황판: 끔(사용자가 원하지 않음 — 다시 묻지 않는다)" "task board: off (the user declined — don't ask again)"
         elif [[ -f $ROOT/.orch/bin/task_dashboard.py ]]; then L "현황판: 이 프로젝트 전용 판이 따로 있다(.orch/bin/task_dashboard.py) — 묻지 않는다" "task board: this project has its own board (.orch/bin/task_dashboard.py) — don't ask"
         else L "현황판: 아직 안 정함 → 사용자에게 '과제 현황판도 같이 만들까?' 묻고 'board init' 또는 'board off'" "task board: not decided yet → ask the user 'Do you want a task board too?', then 'board init' or 'board off'"; fi ;;
@@ -729,19 +746,32 @@ case "$1" in
         set_kv "$ORCH_CONFIG" BOARD=on; BOARD=on
         mkdir -p "$BOARD_OUT" "$ROOT/.orch/status"; [[ -f $ROOT/.orch/status/.gitignore ]] || echo '*' > "$ROOT/.orch/status/.gitignore"
         board_build || die "$(L "현황판 만들기 실패" "failed to build the task board")"
-        if [[ -n $BOARD_LINK_DIR ]]; then
-          if [[ -d $BOARD_LINK_DIR ]]; then ln -sfn "$BOARD_OUT" "$BOARD_LINK_DIR/$BOARD_NAME" && L "링크: $BOARD_LINK_DIR/$BOARD_NAME → $BOARD_OUT" "link: $BOARD_LINK_DIR/$BOARD_NAME → $BOARD_OUT"
-          else L "BOARD_LINK_DIR($BOARD_LINK_DIR)이 이 기기에 없다 — 파일로만 본다" "BOARD_LINK_DIR ($BOARD_LINK_DIR) does not exist on this machine — view the file directly"; fi
-        fi
+        board_links
         board_schedule on
         L "보는 곳: $(board_url)" "open: $(board_url)" ;;
       build) board_build ;;
+      share)
+        case "${3:-status}" in
+          status) if share_on; then L "공유용 판: 켬($BOARD_SHARE) · $(share_url)" "shareable page: on ($BOARD_SHARE) · $(share_url)"; else L "공유용 판: 끔" "shareable page: off"; fi ;;
+          on|only)
+            board_on || die "$(L "현황판이 꺼져 있다. 먼저 'orch.sh board init'" "the task board is off. Run 'orch.sh board init' first")"
+            [[ $BOARD_SHARE_OUT != "$BOARD_OUT" ]] || die "$(L "BOARD_SHARE_OUT이 전체 판 폴더와 같다. 다른 폴더로 정한다" "BOARD_SHARE_OUT is the same folder as the full board. Use a different folder")"
+            set_kv "$ORCH_CONFIG" BOARD_SHARE="$3"; BOARD_SHARE=$3
+            board_build || die "$(L "현황판 만들기 실패" "failed to build the task board")"
+            board_links
+            L "공유할 곳: $(share_url)" "share: $(share_url)" ;;
+          off)
+            set_kv "$ORCH_CONFIG" BOARD_SHARE=off; BOARD_SHARE=off
+            rm -f "$BOARD_SHARE_OUT/index.html"; board_links
+            L "공유용 판 끔(만든 파일도 지움)" "shareable page off (the built file is removed)" ;;
+          *) die "$(L "사용법: orch.sh board share [on|only|off]" "usage: orch.sh board share [on|only|off]")" ;;
+        esac ;;
       off)
-        set_kv "$ORCH_CONFIG" BOARD=off
+        set_kv "$ORCH_CONFIG" BOARD=off; BOARD=off
         board_schedule off
-        [[ -n $BOARD_LINK_DIR && -L $BOARD_LINK_DIR/$BOARD_NAME ]] && rm -f "$BOARD_LINK_DIR/$BOARD_NAME" && L "링크 지움: $BOARD_LINK_DIR/$BOARD_NAME" "link removed: $BOARD_LINK_DIR/$BOARD_NAME"
+        board_links
         L "현황판 끔(BOARD=off → $ORCH_CONFIG). 만든 파일은 $BOARD_OUT 에 그대로 둔다." "task board off (BOARD=off → $ORCH_CONFIG). Files already built stay in $BOARD_OUT." ;;
-      *) die "$(L "사용법: orch.sh board [status|init|build|off]" "usage: orch.sh board [status|init|build|off]")" ;;
+      *) die "$(L "사용법: orch.sh board [status|init|build|share|off]" "usage: orch.sh board [status|init|build|share|off]")" ;;
     esac ;;
   stage)
     # 과제 단계를 현황판에 적는다: stage <TASK> <단계> [누가]. 합침이면 적은 단계를 지운다(합친 기록은 git에서 읽는다).

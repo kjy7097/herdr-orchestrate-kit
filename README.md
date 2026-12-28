@@ -281,13 +281,21 @@ When orchestration starts, the conductor first asks: **"Do you want a task board
 - Launching a worker marks the task "developing", launching a reviewer marks it "verifier review", merging marks it "merged", and the board is regenerated each time.
 - Other stages (fixing, tester check, waiting with a reason) are recorded by the conductor, e.g. `orch.sh stage T1 fixing`. A stage starts with one of: `developing`, `fixing`, `tester check`, `verifier review`, `waiting — <reason>` (or `waiting: <reason>`), `merged`. The Korean names work too and can be mixed with English ones: `개발 중`, `수정 중`, `테스터 확인`, `검증자 검토`, `대기 — <까닭>`, `합침`. The stages recorded automatically follow your output language (`ORCH_LANG`). Write the reason with waiting stages (e.g. `waiting — after T3 merges`) so the board can show what the task is waiting for.
 - On macOS (launchd) and Linux (crontab) the board is rebuilt every 2 minutes, and the page auto-refreshes every 2 minutes. On Windows it is rebuilt only when a stage changes.
+- If the page you are looking at is old (10 minutes by default), it says so: "⚠ Old snapshot — generated 47 min ago". A phone that goes offline with the page open keeps the last page and shows this warning instead of a browser error.
 
 ```bash
 .orch/bin/orch.sh board            # current state (on / off / undecided)
 .orch/bin/orch.sh board init       # enable, build, schedule refresh, print the URL
+.orch/bin/orch.sh board share on   # also build the shareable page (see below)
 .orch/bin/orch.sh board off        # disable and unschedule (won't ask again)
 .orch/bin/orch.sh stage T1 "tester check" "opus xhigh"   # or "테스터 확인"
 ```
+
+**Sharing it (optional).** The full board contains task titles, backlog text, worker activity, and model and account usage. To show progress to someone else, use the separate shareable page. It has only task IDs, a fixed stage name, the status, counts and the time it was generated.
+- `orch.sh board share on` builds it in its own folder, `.orch/board-share/`, so serving that folder never exposes the full board. With a web server set up (below), it is linked as `<session-name>-share`.
+- `orch.sh board share only` does the same but removes the web link to the full board, which then stays a local file.
+- `orch.sh board share off` deletes the page and its link.
+- Task IDs are shown as they are, so don't put anything private in them. The page has no login: whoever can open the URL can see it.
 
 **Serving it on the web (optional).**
 - If you already run a web server, set two values in `~/.config/herdr-orchestrate/config.sh`:

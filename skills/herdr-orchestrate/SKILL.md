@@ -51,6 +51,7 @@ description: Herdr로 여러 Claude 일꾼을 병렬로 돌려 프로젝트를 �
   - `합침`
   - 영어도 된다: `developing` · `fixing` · `tester check` · `verifier review` · `waiting — <reason>`(`waiting: <reason>`) · `merged`. 현황판은 두 언어를 다 읽고, 자동으로 적는 단계는 `ORCH_LANG`을 따른다.
 - 판은 단계가 바뀔 때마다 다시 만들어진다. 사용자에게 진행을 보고할 때 판 주소를 같이 준다.
+- 다른 사람에게 진행을 보여 주려고 하면 전체 판 주소 대신 `orch.sh board share on`(전체 판을 웹에서 빼려면 `only`)으로 공유용 판을 만들어 그 주소를 준다. 과제 번호·단계·상태·만든 때만 들어 있다. 전체 판에는 제목·대기열·계정 사용량이 있다.
 - 웹으로 보려면 사용자 설정(`~/.config/herdr-orchestrate/config.sh`)에 두 값을 적는다.
   - `BOARD_LINK_DIR=<웹 서버가 내보내는 폴더>`
   - `BOARD_URL=<그 서버 주소>`

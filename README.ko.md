@@ -280,13 +280,21 @@ verify-law는 **코딩 과제(`code`, `sec`)에만** 걸린다. 문서·PPT·조
 - 그 밖의 단계(수정 중, 테스터 확인, 대기 — 까닭)는 지휘자가 `orch.sh stage T1 "수정 중"`으로 적는다. 대기는 `대기 — T3 병합 뒤`처럼 까닭을 같이 적어야 판에서 무엇을 기다리는지 보인다.
 - 영어 단계 이름도 받는다(섞어 써도 된다): `developing`(개발 중), `fixing`(수정 중), `tester check`(테스터 확인), `verifier review`(검증자 검토), `waiting — <reason>`·`waiting: <reason>`(대기), `merged`(합침). 실행기가 스스로 적는 단계는 출력 언어(`ORCH_LANG`)를 따른다.
 - 맥은 launchd, 리눅스는 crontab으로 2분마다 다시 만들고, 페이지도 2분마다 새로 고친다. 윈도우에서는 단계가 바뀔 때만 다시 만든다.
+- 보고 있는 화면이 오래됐으면(기본 10분) "⚠ 오래된 화면 — 47분 전에 만든 판이다"라고 알린다. 판을 열어 둔 폰이 오프라인이 돼도 마지막 화면이 그대로 남고 이 경고가 뜬다.
 
 ```bash
 .orch/bin/orch.sh board            # 지금 상태(켬 / 끔 / 아직 안 정함)
 .orch/bin/orch.sh board init       # 켜고 만들고 주기 갱신 등록, 보는 주소 출력
+.orch/bin/orch.sh board share on   # 공유용 판도 만든다(아래)
 .orch/bin/orch.sh board off        # 끄고 주기 갱신 해제(다시 안 물음)
 .orch/bin/orch.sh stage T1 "테스터 확인" "opus xhigh"
 ```
+
+**공유하기(선택).** 전체 판에는 과제 제목, 대기열 글, 일꾼이 하는 일, 모델과 계정 사용량이 들어 있다. 다른 사람에게 진행을 보여 줄 때는 따로 만드는 공유용 판을 쓴다. 과제 번호, 정해진 단계 이름, 상태, 개수, 만든 때만 들어간다.
+- `orch.sh board share on`: 별도 폴더 `.orch/board-share/`에 만든다. 그 폴더를 내보내도 전체 판은 나가지 않는다. 웹 서버를 설정해 두었으면(아래) `<세션명>-share`로 링크한다.
+- `orch.sh board share only`: 위와 같고, 전체 판의 웹 링크를 빼서 로컬 파일로만 둔다.
+- `orch.sh board share off`: 공유용 판과 링크를 지운다.
+- 과제 번호는 그대로 보이니 번호에 비공개 내용을 넣지 않는다. 로그인 기능은 없어서 주소를 열 수 있는 사람은 누구나 본다.
 
 **웹으로 보기(선택).**
 - 이미 돌고 있는 웹 서버가 있으면 `~/.config/herdr-orchestrate/config.sh`에 두 값을 적는다.

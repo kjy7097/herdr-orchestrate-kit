@@ -4,6 +4,7 @@
 
 orch.sh가 프로젝트 설정(.orch/config.sh)을 읽어 환경변수로 넘긴다(직접 부를 때도 같은 이름을 쓴다):
   ROOT(메인 저장소) · WTROOT(worktree 상위) · BASE(병합 브랜치) · SESSION · BOARD_OUT(출력 폴더, 기본 $ROOT/.orch/board)
+  BOARD_SHARE_OUT(있으면 공유용 판도 그 폴더에 만든다 — 과제 번호·정해진 단계 이름·상태·만든 때만) ·
   BOARD_TITLE(제목, 기본 폴더 이름) · ORCH_POOL(1이면 계정 사용량 표) · POOL_PY · BOARD_INTERVAL(새로 고침 초)
 자료(있는 것만 쓴다):
   .orch/tasks/<과제>.md 첫 줄 = 제목, "배분: code:3" 줄 = 배분
@@ -29,6 +30,7 @@ ROOT = Path(os.environ.get("ROOT") or ".").resolve()
 WTROOT = Path(os.environ.get("WTROOT") or (str(ROOT) + "-wt"))
 BASE = os.environ.get("BASE") or "main"
 OUT = Path(os.environ.get("BOARD_OUT") or (ROOT / ".orch" / "board"))
+SHARE_OUT = os.environ.get("BOARD_SHARE_OUT") or ""
 TITLE = os.environ.get("BOARD_TITLE") or ROOT.name
 INTERVAL = int(os.environ.get("BOARD_INTERVAL") or 120)
 ORCH = ROOT / ".orch"
@@ -443,6 +445,7 @@ th{color:var(--dim);font-weight:600;font-size:12px} .id{font-family:ui-monospace
 .bar{position:relative;background:var(--line);border-radius:6px;height:18px;min-width:90px} .fill{height:100%;border-radius:6px}
 .fill.lo{background:var(--ok)} .fill.mid{background:var(--acc)} .fill.hi{background:var(--bad);background-image:repeating-linear-gradient(45deg,transparent 0 4px,rgba(0,0,0,.3) 4px 7px)}
 .bar span{position:absolute;left:6px;top:0;font-size:11.5px;line-height:18px}
+.fresh{border:2px dashed var(--bad);border-radius:8px;padding:8px 10px;margin:10px 0;font-weight:700} .fresh[hidden]{display:none}
 ul{margin:4px 0;padding-left:20px} a{color:var(--acc)}
 .sb{display:inline-block;border:1.5px solid var(--line);border-radius:999px;padding:1px 9px;font-size:12.5px;font-weight:700;white-space:nowrap;margin:0 6px 3px 0}
 .sb.run{border-color:var(--acc);color:var(--acc)} .sb.done{border:3px double var(--ok);color:var(--ok)}
@@ -458,6 +461,75 @@ tr.row.stall td:first-child{box-shadow:inset 4px 0 var(--bad)} tr.row.done td:fi
  table.act tr.row{display:grid;grid-template-columns:52px minmax(0,1fr);border-bottom:1px solid var(--line)}
  table.act tr.row td{border:0;padding:4px 6px;min-width:0;overflow-wrap:anywhere} table.act td.st{grid-column:2;white-space:normal}}
 """
+
+
+# 오래된 화면 알림: 만든 때(data-ts)와 보는 기기의 시계를 견줘 나이를 보여 주고, 오래되면 글로 경고한다.
+# 새로 고침도 여기서 한다. 먼저 서버에 닿는지 보고 나서 다시 읽으므로, 오프라인 폰에서도 마지막 화면이 오류 쪽으로 바뀌지 않는다.
+STALE_SEC = max(INTERVAL * 3, 600)
+
+
+def freshness_head():
+    return "<noscript><meta http-equiv='refresh' content='%d'></noscript>" % INTERVAL
+
+
+def freshness_bar(ts):
+    return "<div id='fresh' class='fresh' role='status' data-ts='%d' hidden></div>" % ts
+
+
+def freshness_js():
+    return """<script>(function(){
+var el=document.getElementById('fresh'),ts=+el.getAttribute('data-ts'),stale=%d,every=%d,last=Date.now();
+function age(s){var m=Math.floor(s/60);return m<60?m+'%s':m<1440?Math.floor(m/60)+'%s':Math.floor(m/1440)+'%s'}
+function show(){var s=Math.max(0,Date.now()/1000-ts);el.hidden=s<stale;el.textContent='%s'.replace('{age}',age(s))}
+function refresh(){last=Date.now();
+if(location.protocol==='file:'){location.reload();return}
+fetch(location.href,{method:'HEAD',cache:'no-store'}).then(function(r){if(r.ok)location.reload()}).catch(function(){})}
+show();setInterval(show,15000);setInterval(refresh,every*1000);
+document.addEventListener('visibilitychange',function(){if(!document.hidden){show();if(Date.now()-last>every*1000)refresh()}});
+})();</script>""" % (STALE_SEC, INTERVAL, tr("분", " min"), tr("시간", " h"), tr("일", " d"),
+                     tr("⚠ 오래된 화면 — {age} 전에 만든 판이다. 지금 상태와 다를 수 있다.",
+                        "⚠ Old snapshot — generated {age} ago. The current state may differ."))
+
+
+def write_page(folder, text):
+    """folder/index.html을 한 번에 바꿔 쓴다. 저장소 안이면 .gitignore도 둔다(만든 판은 저장소에 넣지 않는다)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    gi = folder / ".gitignore"
+    if str(folder.resolve()).startswith(str(ROOT) + os.sep) and not gi.exists():
+        gi.write_text("*\n", encoding="utf-8")
+    tmp = folder / "index.html.tmp"
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(str(tmp), str(folder / "index.html"))
+
+
+def public_stage(text):
+    """공유용 단계 이름. 사람이 적은 글(까닭·메모)은 버리고 정해진 이름만 낸다."""
+    mark, col = stage_of(text)
+    name = {"●": tr("개발 · 수정", "developing · fixing"), "◆": tr("테스터 확인", "tester check"),
+            "■": tr("검토", "review"), "○": tr("대기", "waiting"), "✓": tr("합침", "merged")}[mark]
+    return "%s %s" % (mark, name)
+
+
+def share_page(active, S, waiting, n_done, ts):
+    """공유용 판. 넣어도 되는 것만 골라 새로 쓴다: 과제 번호 · 단계(정해진 이름) · 상태 · 개수 · 만든 때.
+    제목·프로젝트 이름·까닭·지금 하는 일·모델·계정·배분·대기열·가지 이름은 넣지 않는다."""
+    rows = "".join("<tr><td class='id'>%s</td><td>%s</td><td>%s</td></tr>" % (esc(t), badge(S[t]["state"]), public_stage(s))
+                   for t, s, _ in active)
+    rows += "".join("<tr><td class='id'>%s</td><td>%s</td><td>%s</td></tr>" % (esc(t), tr("시작 전", "not started"), "○ " + tr("대기", "waiting"))
+                    for t, _ in waiting)
+    return "\n".join([
+        "<!doctype html><html lang='%s'><head><meta charset='utf-8'>" % LANG,
+        "<meta name='viewport' content='width=device-width, initial-scale=1'><meta name='robots' content='noindex'>" + freshness_head(),
+        "<title>%s</title><style>%s</style></head><body>" % (tr("과제 상태", "Task status"), CSS),
+        "<h1>%s</h1>" % tr("과제 상태", "Task status"),
+        "<div class='sub0'>%s %s</div>" % (tr("만든 때", "generated"), time.strftime("%Y-%m-%d %H:%M %z", time.localtime(ts))),
+        freshness_bar(ts),
+        "<p>%s</p>" % (tr("합침 %d · 진행 중 %d · 시작 전 %d", "merged %d · in progress %d · not started %d") % (n_done, len(active), len(waiting))),
+        state_summary(S),
+        "<div class='card'><table><tr>%s</tr>%s</table></div>" % (
+            "".join("<th>%s</th>" % h for h in tr(["과제", "상태", "단계"], ["Task", "Status", "Stage"])),
+            rows or "<tr><td colspan=3>%s</td></tr>" % tr("없음", "none")),
+        freshness_js(), "</body></html>"])
 
 
 def build():
@@ -485,7 +557,8 @@ def build():
         else:
             waiting.append((tid, st["stage"] if st else tr("대기", "waiting")))
 
-    now = time.strftime("%Y-%m-%d %H:%M")
+    ts = int(time.time())
+    now = time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
     n_done, n_act, n_wait = len(done), len(active), len(waiting)
     denom = n_done + n_act + n_wait
     pct = int(round(100.0 * n_done / denom)) if denom else 0
@@ -530,11 +603,12 @@ def build():
     pool = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class='d'>%s</td></tr>" % (esc(a), bar(s5), bar(wk), bar(fb), w) for a, s5, wk, fb, w in pool_rows())
 
     out = ["<!doctype html><html lang='%s'><head><meta charset='utf-8'>" % LANG,
-           "<meta name='viewport' content='width=device-width, initial-scale=1'><meta http-equiv='refresh' content='%d'>" % INTERVAL,
+           "<meta name='viewport' content='width=device-width, initial-scale=1'>" + freshness_head(),
            tr("<title>%s 과제 현황</title>", "<title>%s task board</title>") % esc(TITLE) + "<style>%s</style></head><body>" % CSS,
            tr("<h1>%s — 과제 현황</h1>", "<h1>%s — task board</h1>") % esc(TITLE),
            tr("<div class='sub0'>갱신 %s · %d초마다 새로 고침 · 병합 브랜치 %s</div>",
               "<div class='sub0'>updated %s · refreshes every %ds · merge branch %s</div>") % (now, INTERVAL, esc(BASE)),
+           freshness_bar(ts),
            "<div class='tiles'>%s</div>" % th,
            tr("<div class='prog' role='img' aria-label='진척 %d%%'>", "<div class='prog' role='img' aria-label='progress %d%%'>") % pct
            + "<div class='pf' style='width:%d%%'></div></div>" % pct,
@@ -565,16 +639,11 @@ def build():
         out.append(tr("<h2>계정 사용량</h2>", "<h2>Account usage</h2>") + "<div class='card'><table><tr>%s</tr>%s</table><div class='legend'>%s</div></div>" % (
             "".join("<th>%s</th>" % h for h in tr(["계정", "5시간", "주간", "Fable", "일꾼"], ["Account", "5-hour", "Weekly", "Fable", "Workers"])),
             pool, tr("빗금 · ⚠ = 90% 넘음", "hatched · ⚠ = over 90%")))
-    out.append("</body></html>")
+    out.append(freshness_js() + "</body></html>")
 
-    OUT.mkdir(parents=True, exist_ok=True)
-    gi = OUT / ".gitignore"
-    if OUT.is_relative_to(ROOT) if hasattr(OUT, "is_relative_to") else str(OUT).startswith(str(ROOT)):
-        if not gi.exists():
-            gi.write_text("*\n", encoding="utf-8")   # 만든 판은 저장소에 넣지 않는다
-    tmp = OUT / "index.html.tmp"
-    tmp.write_text("\n".join(out), encoding="utf-8")
-    os.replace(str(tmp), str(OUT / "index.html"))
+    write_page(OUT, "\n".join(out))
+    if SHARE_OUT:
+        write_page(Path(SHARE_OUT), share_page(active, S, waiting, n_done, ts))
     return OUT / "index.html", n_done, n_act, n_wait
 
 
